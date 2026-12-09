@@ -19,7 +19,7 @@
             "type": "process",
             "args": [
                 "publish",
-                "${workspaceFolder}/ApiTester.sln",
+                "${workspaceFolder}/ApiTester/ApiTester.csproj",
                 "/property:GenerateFullPaths=true",
                 "/consoleloggerparameters:NoSummary;ForceNoAlign"
             ],
@@ -33,7 +33,7 @@
                 "watch",
                 "run",
                 "--project",
-                "${workspaceFolder}/ApiTester.sln"
+                "${workspaceFolder}/ApiTester/ApiTester.csproj"
             ],
             "problemMatcher": "$msCompile"
         }

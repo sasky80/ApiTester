@@ -8,7 +8,7 @@
             "name": "C#: ApiTester Debug",
             "type": "dotnet",
             "request": "launch",
-            "projectPath": "${workspaceFolder}/ApiTester.csproj"
+            "projectPath": "${workspaceFolder}/ApiTester/ApiTester.csproj"
         }
 
     ]

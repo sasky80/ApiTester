@@ -23,20 +23,20 @@ ApiTester is a small Avalonia desktop application for crafting and sending HTTP 
 
 ## Build & run
 
-Prerequisites:
+Install a [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). Both the desktop app and tests target .NET 10 LTS.
 
-- .NET SDK (project targets .NET 8.0)
-
-Build in the repo root:
+From the repository root:
 
 ```bash
-dotnet build
+dotnet build ApiTester.sln
+dotnet test ApiTester.sln
+dotnet run --project ApiTester/ApiTester.csproj
 ```
 
-Run the app:
+To publish a framework-dependent Release build (requires the .NET 10 runtime on the target machine):
 
 ```bash
-dotnet run
+dotnet publish ApiTester/ApiTester.csproj -c Release
 ```
 
 ## Usage notes
