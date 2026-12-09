@@ -2,16 +2,16 @@
 
 ApiTester is a small Avalonia desktop application for crafting and sending HTTP requests. It provides a straightforward way to build requests, add headers and authentication, send requests, view responses, and persist request configurations.
 
-![App screenshot](doc/app.png)
-
 ## What it does
 
 - Build HTTP requests (method, URL, body).
 - Add, remove, and persist headers.
 - Select and apply authentication (None, Basic, Bearer, API key).
-- Send requests and view responses.
-- Copy the current request as a curl command or PowerShell snippet.
-- Save and load request configurations to/from JSON files.
+- Read the response inline (formatted body, headers, raw decoded body and status/duration).
+- Repeat the current request in **Run…** with an optional concurrency limit.
+- Import cURL and export the current request to cURL or PowerShell.
+- Save and load request JSON files. Reopen requests and saved files from **Recent requests**.
+- Configure local Dev/Test base URLs for the same request.
 
 ## Where to look in the source
 
@@ -41,14 +41,11 @@ dotnet publish ApiTester/ApiTester.csproj -c Release
 
 ## Usage notes
 
-- Headers: add rows and set name/value pairs; Content-Type is handled by the headers panel.
-- Authentication: choose a scheme and provide credentials/tokens before sending.
-- Copy actions: use the File/Tools menu or keyboard shortcuts to copy as curl or PowerShell.
-- Authentication:
-  - Choose a scheme, fill the fields and click `Send`.
-  - Basic auth uses `Authorization: Basic <base64(user:pass)>`.
-  - Bearer uses `Authorization: Bearer <token>`.
-  - ApiKey by default adds a header named `X-API-KEY`; change the name in the `API Key` panel if you need a different header or query parameter name.
+- **Send** issues one request. The **Body**, **Headers**, and **Raw** response tabs show the selected result; Raw is unformatted decoded text, not a byte-for-byte network capture. **Run…** repeats the current request and adds a selectable results table for multiple calls. Only use it against an environment where you are authorized to run repeated requests.
+- **Environments…** saves local, non-secret Dev/Test base URLs. Select a profile and use `/api/orders` or `{{baseUrl}}/api/orders`. A path is appended to the configured base, including any base path. Absolute URLs always go directly to their own origin regardless of the profile. The scheme, host, and port next to Send show the resolved destination. Switching origins clears Auth fields and known sensitive headers; double-check any credentials in custom headers, the URL, or body.
+- **Import cURL…**, or paste a cURL command directly into the URL field. The importer fills the editor without making any calls, running a shell, or reading files. It handles a single HTTP URL, a method, inline headers or UTF-8 data, and Basic or Bearer auth. Options that cannot reliably be represented (such as shell substitutions, redirect policies, multiple bodies, or file uploads) are rejected instead of silently dropped.
+- **Recent requests** keeps the last 15 sent configurations in memory until the app exits. It does not store response bodies or replay requests automatically. The **Saved files** tab remembers up to 12 explicitly opened/saved local paths across launches. Select an item and use **Open selected** (or double-click/Enter) to replace the editor.
+- **Body** controls Content-Type and explicit formatting. **Auth** masks token/key/password values and supports Basic, Bearer, or an API key in a header or query parameter.
 
 ## Request fidelity and exports
 
@@ -59,13 +56,6 @@ dotnet publish ApiTester/ApiTester.csproj -c Release
 ## Security
 
 Request files do not store values entered in the authentication pane. Saving also omits well-known credential headers (such as Authorization, Cookie and X-API-Key) and the configured API key header. Loading a request resets the previous authentication pane. Review files before sharing: the URL, body and other custom headers are saved as entered, and older files may already contain credentials.
-
-## Next steps / Improvements
-
-If you'd like any of these implemented, tell me which one and I will add it.
-
-Generated from the current workspace on October 19, 2025. Use this README as a quick reference while developing and testing the app.
-Made with copilot
 
 ## License
 

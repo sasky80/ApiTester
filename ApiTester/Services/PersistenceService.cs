@@ -1,3 +1,5 @@
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
 using ApiTester.Models;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
@@ -10,9 +12,16 @@ namespace ApiTester.Services
 {
     public class PersistenceService : IPersistenceService
     {
+        internal string? LastLocalPath { get; private set; }
+
+        private static IStorageProvider StorageProvider =>
+            (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow?.StorageProvider
+            ?? throw new IOException("The main window is unavailable.");
+
         public async Task SaveAsync(HttpRequestPersistentDataModel dataToSave)
         {
-            var storageProvider = new Window().StorageProvider;
+            LastLocalPath = null;
+            var storageProvider = StorageProvider;
             var saveFilePickerOptions = new FilePickerSaveOptions
             {
                 DefaultExtension = "json",
@@ -29,15 +38,19 @@ namespace ApiTester.Services
                 string json = JsonConvert.SerializeObject(dataToSave, Formatting.Indented);
 
                 await using var stream = await file.OpenWriteAsync();
+                if (stream.CanSeek) stream.SetLength(0);
                 using var streamWriter = new StreamWriter(stream);
 
                 await streamWriter.WriteAsync(json);
+                await streamWriter.FlushAsync();
+                LastLocalPath = file.TryGetLocalPath();
             }
         }
 
         public async Task<HttpRequestPersistentDataModel?> LoadAsync()
         {
-            var storageProvider = new Window().StorageProvider;
+            LastLocalPath = null;
+            var storageProvider = StorageProvider;
             var openFilePickerOptions = new FilePickerOpenOptions
             {
                 AllowMultiple = false,
@@ -52,14 +65,22 @@ namespace ApiTester.Services
             if (result != null && result.Count > 0)
             {
                 var file = result[0];
-                var stream = await file.OpenReadAsync();
+                await using var stream = await file.OpenReadAsync();
                 using var streamReader = new StreamReader(stream);
                 string json = await streamReader.ReadToEndAsync();
 
-                return JsonConvert.DeserializeObject<HttpRequestPersistentDataModel>(json);
+                var data = JsonConvert.DeserializeObject<HttpRequestPersistentDataModel>(json);
+                if (data != null) LastLocalPath = file.TryGetLocalPath();
+                return data;
             }
 
             return null;
+        }
+
+        internal async Task<HttpRequestPersistentDataModel?> LoadPathAsync(string path)
+        {
+            var json = await File.ReadAllTextAsync(path);
+            return JsonConvert.DeserializeObject<HttpRequestPersistentDataModel>(json);
         }
     }
 }

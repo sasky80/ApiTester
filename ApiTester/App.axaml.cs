@@ -33,6 +33,7 @@ public partial class App : Application
         var vm = services.GetRequiredService<MainWindowViewModel>();
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            vm.LoadWorkspace();
             desktop.MainWindow = new MainWindow
             {
                 DataContext = vm

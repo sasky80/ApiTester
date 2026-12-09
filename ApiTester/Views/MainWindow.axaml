@@ -1,207 +1,183 @@
 <Window xmlns="https://github.com/avaloniaui"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:vm="using:ApiTester.ViewModels"
-    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:converters="clr-namespace:ApiTester.Converters"
-    mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
-    x:Class="ApiTester.Views.MainWindow"
-    x:DataType="vm:MainWindowViewModel"
-    Icon="/Assets/ApiTester.ico"
-    Title="ApiTester"
-    SystemDecorations="None"
-    ExtendClientAreaToDecorationsHint="True"
-    ExtendClientAreaChromeHints="NoChrome">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ApiTester.ViewModels"
+        xmlns:models="using:ApiTester.Models"
+        xmlns:converters="using:ApiTester.Converters"
+        x:Class="ApiTester.Views.MainWindow" x:DataType="vm:MainWindowViewModel"
+        Title="ApiTester" Icon="/Assets/ApiTester.ico" Width="1150" Height="740" MinWidth="720" MinHeight="460">
     <Window.Resources>
-        <converters:TruncateTextConverter x:Key="TruncateTextConverter" />
-        <converters:BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <converters:EqualityToBooleanConverter x:Key="EqualityToBooleanConverter" />
-        <StreamGeometry x:Key="Lookup">M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5
-            32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0
-            208S93.1 0 208 0S416 93.1 416 208zM208 352a144 144 0 1 0 0-288 144 144 0 1 0 0 288z</StreamGeometry>
     </Window.Resources>
     <Window.Styles>
-        <Style Selector="Button.titlebar">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="Padding" Value="4" />
-            <Setter Property="Template">
-                <ControlTemplate>
-                    <Border Background="{TemplateBinding Background}" CornerRadius="2">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
-                </ControlTemplate>
-            </Setter>
-        </Style>
-        <Style Selector="Button.titlebar:pointerover">
-            <Setter Property="Background" Value="#22000000" />
-        </Style>
-        <Style Selector="Button.titlebar:pressed">
-            <Setter Property="Background" Value="#33000000" />
+        <Style Selector="TextBox.code">
+            <Setter Property="FontFamily" Value="Cascadia Mono, Menlo, DejaVu Sans Mono, monospace" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto" />
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
         </Style>
     </Window.Styles>
-    
     <Window.KeyBindings>
         <KeyBinding Gesture="Control+S" Command="{Binding SaveCommand}" />
+        <KeyBinding Gesture="Meta+S" Command="{Binding SaveCommand}" />
+        <KeyBinding Gesture="Control+Enter" Command="{Binding SendCommand}" />
+        <KeyBinding Gesture="Meta+Enter" Command="{Binding SendCommand}" />
         <KeyBinding Gesture="Control+Shift+C" Command="{Binding CopyAsCurlCommand}" />
         <KeyBinding Gesture="Control+Shift+P" Command="{Binding CopyAsPowerShellCommand}" />
     </Window.KeyBindings>
-    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,*" x:Name="Root">
-        <!-- Custom title bar: application icon, menu, and window buttons -->
-    <Border Grid.Row="0" Grid.ColumnSpan="2" Background="#FFEEEEEE" Padding="4" PointerPressed="TitleBar_PointerPressed">
-            <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
-                <!-- App icon -->
-                <Image Source="/Assets/ApiTester.ico" Width="20" Height="20" Margin="4" />
-
-                <!-- Menu sits between icon and window buttons -->
-                <Menu Grid.Column="1" HorizontalAlignment="Left">
-                    <MenuItem Header="_File">
-                        <MenuItem Header="_Save" Command="{Binding SaveCommand}" />
-                        <MenuItem Header="_Load" Command="{Binding LoadCommand}" />
-                    </MenuItem>
-                    <MenuItem Header="_Tools">
-                        <MenuItem Header="Copy as curl" Command="{Binding CopyAsCurlCommand}" />
+    <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="12">
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" Margin="0,0,0,10">
+            <Button Content="Open…" Command="{Binding LoadCommand}" Margin="0,0,6,0" />
+            <Button Grid.Column="1" Content="Save as…" Command="{Binding SaveCommand}" Margin="0,0,6,0" />
+            <Button Grid.Column="2" x:Name="ImportButton" Content="Import cURL…" Margin="0,0,6,0">
+                <Button.Flyout>
+                    <Flyout Placement="BottomEdgeAlignedLeft">
+                        <StackPanel Width="460" Spacing="8">
+                            <TextBlock Text="Paste a cURL command" FontWeight="SemiBold" />
+                            <TextBox Classes="code" Text="{Binding CurlText}" AcceptsReturn="True" Height="125"
+                                     Watermark="curl 'https://example.com/api'" TextWrapping="Wrap" />
+                            <TextBlock Text="Import fills the editor. It does not send anything."
+                                       TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding ValidationStatus}" TextWrapping="Wrap" />
+                            <Button Content="Import into editor" Click="ImportCurl_Click" />
+                        </StackPanel>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
+            <Button Grid.Column="3" Content="Copy ▾">
+                <Button.Flyout>
+                    <MenuFlyout>
+                        <MenuItem Header="Copy as cURL" Command="{Binding CopyAsCurlCommand}" />
                         <MenuItem Header="Copy as PowerShell" Command="{Binding CopyAsPowerShellCommand}" />
-                    </MenuItem>
-                </Menu>
-
-                <!-- Window buttons (icons) -->
-
-                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Name="MinimizeButton" Click="MinimizeButton_Click" Width="36" Margin="2" ToolTip.Tip="Minimize">
-                        <PathIcon Data="M3,9 L13,9 L13,11 L3,11 Z" Width="14" Height="14" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                    </Button>
-                    <Button Name="MaxRestoreButton" Click="MaxRestoreButton_Click" Width="36" Margin="2">
-                        <Path Data="M3,3 L13,3 L13,13 L3,13 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="2" Stretch="Uniform" Width="14" Height="14" VerticalAlignment="Center" HorizontalAlignment="Center" Fill="Transparent" />
-                    </Button>
-                    <Button Name="CloseButton" Click="CloseButton_Click" Width="36" Margin="2">
-                        <Path Data="M3,3 L13,13 M13,3 L3,13" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="2" Stretch="Uniform" Width="14" Height="14" VerticalAlignment="Center" HorizontalAlignment="Center" />
-                    </Button>
-                </StackPanel>
-            </Grid>
-        </Border>
-        
-        <!-- Main content area -->
-        <TabControl Grid.Row="1" Grid.Column="0">
-            <TabItem Header="HTTP">
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Top">
-                        <!-- URL and HTTP Method -->
-                        <Grid ColumnDefinitions="100,*" Margin="4">
-                            <ComboBox Grid.Column="0"
-                                      ItemsSource="{Binding HttpMethods}"
-                                      SelectedItem="{Binding HttpMethod}" />
-                            <TextBox Grid.Column="1"
-                                     Text="{Binding Url}" 
-                                     Watermark="Enter URL" />
-                        </Grid>
-                        
-                        <!-- Content Type Selection -->
-                        <WrapPanel Margin="4">
-                            <RadioButton GroupName="ContentType" 
+                    </MenuFlyout>
+                </Button.Flyout>
+            </Button>
+            <ComboBox Grid.Column="5" ItemsSource="{Binding Environments}" SelectedItem="{Binding SelectedEnvironment}"
+                      MinWidth="111" AutomationProperties.Name="Active environment" />
+            <Button Grid.Column="6" x:Name="EnvironmentsButton" Content="Environments…" Margin="6,0,0,0">
+                <Button.Flyout>
+                    <Flyout>
+                        <StackPanel Width="390" Spacing="8">
+                            <TextBlock Text="Environment base URLs" FontWeight="SemiBold" />
+                            <TextBlock Text="Use /api/orders or a baseUrl variable to follow the selected profile. An absolute URL always goes to its own host."
+                                       TextWrapping="Wrap" />
+                            <TextBlock Text="Dev" />
+                            <TextBox Text="{Binding DevBaseUrlInput}" Watermark="https://dev.example.com" AutomationProperties.Name="Dev base URL" />
+                            <TextBlock Text="Test" />
+                            <TextBox Text="{Binding TestBaseUrlInput}" Watermark="https://test.example.com" AutomationProperties.Name="Test base URL" />
+                            <TextBlock Text="{Binding ValidationStatus}" TextWrapping="Wrap" />
+                            <Button Content="Save profiles" Command="{Binding SaveProfilesCommand}" />
+                            <TextBlock Text="{Binding ProfileSaveStatus}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
+        </Grid>
+        <Grid Grid.Row="1" ColumnDefinitions="105,*,Auto,Auto" Margin="0,0,0,5">
+            <ComboBox ItemsSource="{Binding HttpMethods}" SelectedItem="{Binding HttpMethod}"
+                      AutomationProperties.Name="HTTP method" HorizontalAlignment="Stretch" />
+            <TextBox Grid.Column="1" x:Name="UrlBox" Text="{Binding Url}" Watermark="Enter URL or /path" Margin="6,0"
+                     AutomationProperties.Name="Request URL" PastingFromClipboard="Url_PastingFromClipboard" />
+            <Button Grid.Column="2" x:Name="SendButton" Content="Send" Classes="accent" IsEnabled="{Binding CanSend}"
+                    Command="{Binding SendCommand}" MinWidth="70" HorizontalContentAlignment="Center" />
+            <Button Grid.Column="3" x:Name="RunButton" Content="Run…" Margin="6,0,0,0" IsEnabled="{Binding CanSend}">
+                <Button.Flyout>
+                    <Flyout>
+                        <StackPanel Width="245" Spacing="8">
+                            <TextBlock Text="Repeat this request" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding TargetDisplay}" TextWrapping="Wrap" />
+                            <TextBlock Text="Number of requests" />
+                            <NumericUpDown Value="{Binding MessageCount}" Minimum="1" Maximum="1000"
+                                           AutomationProperties.Name="Number of requests" />
+                            <CheckBox Content="Send in parallel" IsChecked="{Binding SendInParallel}" />
+                            <StackPanel IsVisible="{Binding SendInParallel}" Spacing="4">
+                                <TextBlock Text="Maximum simultaneous requests" />
+                                <NumericUpDown Value="{Binding NumberOfThreads}" Minimum="1" Maximum="100"
+                                               AutomationProperties.Name="Maximum simultaneous requests" />
+                            </StackPanel>
+                            <Button Content="Run batch" Click="RunBatch_Click" IsEnabled="{Binding CanSend}" />
+                        </StackPanel>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
+        </Grid>
+        <StackPanel Grid.Row="2" Spacing="3" Margin="0,0,0,8">
+            <TextBlock Text="{Binding TargetDisplay}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding CopyStatusMessage}" TextWrapping="Wrap" IsVisible="{Binding !!CopyStatusMessage}" />
+            <TextBlock Text="{Binding ValidationStatus}" TextWrapping="Wrap" FontWeight="SemiBold"
+                       IsVisible="{Binding !!ValidationStatus}" />
+            <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsSending}" Height="3" />
+        </StackPanel>
+        <Grid Grid.Row="3" ColumnDefinitions="*,8,*">
+            <Grid Grid.Column="0" RowDefinitions="*,Auto">
+                <TabControl>
+                    <TabItem Header="Body">
+                        <Grid RowDefinitions="Auto,Auto,*">
+                            <TextBlock Text="Content type" Margin="4,4,0,0" FontWeight="SemiBold" />
+                            <DockPanel Grid.Row="1" Margin="0,0,0,4">
+                                <Button DockPanel.Dock="Right" Content="Format" Command="{Binding FormatCommand}"
+                                        VerticalAlignment="Center" Margin="4" />
+                                <WrapPanel Margin="3">
+                            <RadioButton GroupName="ContentType"
                                          Content="None"
-                                         IsChecked="{Binding NoneEnabled}" 
-                                         Margin="4" />
-                            <RadioButton GroupName="ContentType" 
+                                         IsChecked="{Binding NoneEnabled}"
+                                         Margin="3" />
+                            <RadioButton GroupName="ContentType"
                                          Content="application/json"
                                          IsChecked="{Binding AppJsonEnabled}"
-                                         Margin="4" />
-                            <RadioButton GroupName="ContentType" 
+                                         Margin="3" />
+                            <RadioButton GroupName="ContentType"
                                          Content="application/xml"
                                          IsChecked="{Binding AppXmlEnabled}"
-                                         Margin="4" />
-                            <RadioButton GroupName="ContentType" 
+                                         Margin="3" />
+                            <RadioButton GroupName="ContentType"
                                          Content="text/plain"
                                          IsChecked="{Binding TextPlainEnabled}"
-                                         Margin="4" />
-                            <RadioButton GroupName="ContentType" 
+                                         Margin="3" />
+                            <RadioButton GroupName="ContentType"
                                          Content="Other"
                                          IsChecked="{Binding OtherEnabled}"
-                                         Margin="4" />
-                            <TextBox Text="{Binding CustomContentType}" 
-                                     Width="200" 
-                                     Margin="4" 
-                                     IsEnabled="{Binding OtherEnabled}" 
+                                         Margin="3" />
+                            <TextBox Text="{Binding CustomContentType}"
+                                     Width="200"
+                                     Margin="3"
+                                     IsEnabled="{Binding OtherEnabled}"
                                      Watermark="Enter custom content-type" />
                         </WrapPanel>
-                        
-                        <!-- Request Options -->
-                        <WrapPanel Margin="4">
-                            <NumericUpDown Value="{Binding MessageCount}" 
-                                           Minimum="1" 
-                                           Width="120"
-                                           Margin="0,0,4,0" />
-                            <TextBlock Text="Number of requests" 
-                                       VerticalAlignment="Center"
-                                       Margin="0,0,16,0" />
-                            <CheckBox Content="Send in parallel"
-                                      IsChecked="{Binding SendInParallel}" 
-                                      Margin="0,0,8,0" />
-                            <NumericUpDown Value="{Binding NumberOfThreads}" 
-                                           Minimum="1" 
-                                           Width="120"
-                                           Margin="0,0,4,0"
-                                           IsVisible="{Binding SendInParallel, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                            <TextBlock Text="Number of Threads" 
-                                       VerticalAlignment="Center"
-                                       IsVisible="{Binding SendInParallel}" />
-                        </WrapPanel>
-                        <StackPanel>
-                        <!-- Action Buttons -->
-                        <WrapPanel HorizontalAlignment="Left">
-                            
-                            <Button Content="Format" 
-                                    Command="{Binding FormatCommand}"
-                                    Width="100" 
-                                    Margin="0,0,8,0" />
-                            <Button Content="Send" 
-                                    Command="{Binding SendCommand}"
-                                    Width="100" />
-                        </WrapPanel>
-                    </StackPanel>
-                        <!-- Status Messages -->
-                        <TextBlock Text="{Binding CopyStatusMessage}" 
-                                   Foreground="Green" 
-                                   TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding ValidationStatus}" 
-                                   Foreground="Red"
-                                   TextWrapping="Wrap" />
-                    </StackPanel>
-                    <TabControl DockPanel.Dock="Bottom">
-                        <TabItem Header="Body">
-                            <TextBox Text="{Binding RequestBody}" AcceptsReturn="True"
-                                Watermark="Enter request body" TextWrapping="Wrap" />
-                        </TabItem>
+                            </DockPanel>
+                            <TextBox Grid.Row="2" Classes="code" Text="{Binding RequestBody}" AcceptsReturn="True"
+                                     Watermark="Request body" TextWrapping="NoWrap" />
+                        </Grid>
+                    </TabItem>
                         <TabItem Header="Headers">
                             <DockPanel>
                                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" Margin="4">
-                                    <Button Content="Add Row" 
-                                            Command="{Binding AddHeaderRowCommand}" 
-                                            Width="100" 
+                                    <Button Content="Add Row"
+                                            Command="{Binding AddHeaderRowCommand}"
+                                            Width="100"
                                             Margin="0,0,8,0" />
-                                    <Button Content="Remove" 
-                                            Command="{Binding RemoveHeaderRowCommand}" 
-                                            Width="100" 
-                                            Margin="0,0,8,0" 
+                                    <Button Content="Remove"
+                                            Command="{Binding RemoveHeaderRowCommand}"
+                                            Width="100"
+                                            Margin="0,0,8,0"
                                             IsEnabled="{Binding CanRemoveHeader}" />
-                                    <Button Content="Clear" 
-                                            Command="{Binding ClearHeadersCommand}" 
-                                            Width="100" 
+                                    <Button Content="Clear"
+                                            Command="{Binding ClearHeadersCommand}"
+                                            Width="100"
                                             IsEnabled="{Binding CanClearHeaders}" />
                                 </StackPanel>
-                                
+
                                 <TextBlock DockPanel.Dock="Top"
-                                           Text="{Binding HeadersValidationMessage}" 
-                                           Foreground="Red" 
+                                           Text="{Binding HeadersValidationMessage}"
+                                           Foreground="Red"
                                            Margin="4,0,4,4" />
-                                
-                                <DataGrid ItemsSource="{Binding Headers}" 
-                                          SelectedItem="{Binding SelectedHeader}" 
-                                          AutoGenerateColumns="False" 
-                                          Margin="4" 
+
+                                <DataGrid ItemsSource="{Binding Headers}"
+                                          SelectedItem="{Binding SelectedHeader}"
+                                          AutoGenerateColumns="False"
+                                          Margin="4"
                                           GridLinesVisibility="All"
-                                          BorderThickness="1" 
-                                          BorderBrush="Gray" 
+                                          BorderThickness="1"
+                                          BorderBrush="Gray"
                                           CanUserSortColumns="False">
                                     <DataGrid.Columns>
                                         <DataGridTemplateColumn Header="Name" Width="2*" CanUserSort="False">
@@ -212,142 +188,156 @@
                                             </DataGridTemplateColumn.CellTemplate>
                                             <DataGridTemplateColumn.CellEditingTemplate>
                                                 <DataTemplate>
-                                                    <TextBox Text="{Binding Name, Mode=TwoWay}" 
+                                                    <TextBox Text="{Binding Name, Mode=TwoWay}"
                                                              IsReadOnly="{Binding IsFixed}" />
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellEditingTemplate>
                                         </DataGridTemplateColumn>
-                                        <DataGridTextColumn Header="Value" 
-                                                            Binding="{Binding Value}" 
-                                                            Width="3*" 
+                                        <DataGridTextColumn Header="Value"
+                                                            Binding="{Binding Value}"
+                                                            Width="3*"
                                                             CanUserSort="False" />
                                     </DataGrid.Columns>
                                 </DataGrid>
                             </DockPanel>
                         </TabItem>
-                        <TabItem Header="Authentication">
+                        <TabItem Header="Auth">
                             <StackPanel Margin="8">
-                                <TextBlock Text="Authentication" 
-                                           FontWeight="Bold" 
+                                <TextBlock Text="Authentication"
+                                           FontWeight="Bold"
                                            Margin="0,0,0,8" />
-                                <TextBlock Text="Select scheme:" 
+                                <TextBlock Text="Select scheme:"
                                            Margin="0,0,0,4" />
-                                
+
                                 <!-- Authentication Scheme Selection -->
                                 <WrapPanel Margin="0,0,0,8">
-                                    <RadioButton Content="None" 
-                                                 GroupName="AuthScheme" 
+                                    <RadioButton Content="None"
+                                                 GroupName="AuthScheme"
                                                  Margin="0,0,16,0"
                                                  IsChecked="{Binding AuthScheme, Mode=TwoWay, Converter={StaticResource EqualityToBooleanConverter}, ConverterParameter=None}" />
-                                    <RadioButton Content="Basic" 
-                                                 GroupName="AuthScheme" 
+                                    <RadioButton Content="Basic"
+                                                 GroupName="AuthScheme"
                                                  Margin="0,0,16,0"
                                                  IsChecked="{Binding AuthScheme, Mode=TwoWay, Converter={StaticResource EqualityToBooleanConverter}, ConverterParameter=Basic}" />
-                                    <RadioButton Content="Bearer" 
-                                                 GroupName="AuthScheme" 
+                                    <RadioButton Content="Bearer"
+                                                 GroupName="AuthScheme"
                                                  Margin="0,0,16,0"
                                                  IsChecked="{Binding AuthScheme, Mode=TwoWay, Converter={StaticResource EqualityToBooleanConverter}, ConverterParameter=Bearer}" />
-                                    <RadioButton Content="ApiKey" 
+                                    <RadioButton Content="ApiKey"
                                                  GroupName="AuthScheme"
                                                  IsChecked="{Binding AuthScheme, Mode=TwoWay, Converter={StaticResource EqualityToBooleanConverter}, ConverterParameter=ApiKey}" />
                                 </WrapPanel>
 
                                 <!-- Basic Authentication -->
                                 <StackPanel IsVisible="{Binding AuthScheme, Converter={StaticResource EqualityToBooleanConverter}, ConverterParameter=Basic}">
-                                    <TextBlock Text="Basic Authentication" 
-                                               FontWeight="Bold" 
+                                    <TextBlock Text="Basic Authentication"
+                                               FontWeight="Bold"
                                                Margin="0,0,0,4" />
-                                    <TextBox Text="{Binding BasicUsername}" 
-                                             Watermark="Username" 
+                                    <TextBox Text="{Binding BasicUsername}"
+                                             Watermark="Username"
                                              Margin="0,0,0,4" />
-                                    <TextBox Text="{Binding BasicPassword, Mode=TwoWay}" 
-                                             PasswordChar="*" 
+                                    <TextBox Text="{Binding BasicPassword, Mode=TwoWay}"
+                                             PasswordChar="*"
                                              Watermark="Password"
                                              Margin="0,0,0,4" />
                                 </StackPanel>
-                                
+
                                 <!-- Bearer Token -->
                                 <StackPanel IsVisible="{Binding AuthScheme, Converter={StaticResource EqualityToBooleanConverter}, ConverterParameter=Bearer}">
-                                    <TextBlock Text="Bearer Token" 
-                                               FontWeight="Bold" 
+                                    <TextBlock Text="Bearer Token"
+                                               FontWeight="Bold"
                                                Margin="0,0,0,4" />
-                                    <TextBox Text="{Binding BearerToken}" 
-                                             Watermark="Token" 
+                                    <TextBox Text="{Binding BearerToken}" PasswordChar="*"
+                                             Watermark="Token"
                                              Margin="0,0,0,4" />
                                 </StackPanel>
-                                
+
                                 <!-- API Key -->
                                 <StackPanel IsVisible="{Binding AuthScheme, Converter={StaticResource EqualityToBooleanConverter}, ConverterParameter=ApiKey}">
-                                    <TextBlock Text="API Key" 
-                                               FontWeight="Bold" 
+                                    <TextBlock Text="API Key"
+                                               FontWeight="Bold"
                                                Margin="0,0,0,4" />
-                                    <TextBox Text="{Binding ApiKey}" 
-                                             Watermark="Key" 
+                                    <TextBox Text="{Binding ApiKey}" PasswordChar="*"
+                                             Watermark="Key"
                                              Margin="0,0,0,4" />
-                                    <TextBox Text="{Binding ApiKeyName}" 
-                                             Watermark="Header/Param name (e.g. X-API-KEY or api_key)" 
+                                    <TextBox Text="{Binding ApiKeyName}"
+                                             Watermark="Header/Param name (e.g. X-API-KEY or api_key)"
                                              Margin="0,0,0,4" />
-                                    <ComboBox ItemsSource="{Binding ApiKeyLocations}" 
-                                              SelectedItem="{Binding ApiKeyLocation, Mode=TwoWay}" 
+                                    <ComboBox ItemsSource="{Binding ApiKeyLocations}"
+                                              SelectedItem="{Binding ApiKeyLocation, Mode=TwoWay}"
                                               Margin="0,0,0,4" />
                                 </StackPanel>
                             </StackPanel>
                         </TabItem>
-                    </TabControl>
-                </DockPanel>
 
-            </TabItem>
-            <TabItem Header="gRPC">
-                <TextBlock Text="gRPC functionality coming soon..." 
-                           Margin="8" 
-                           VerticalAlignment="Center" 
-                           HorizontalAlignment="Center" />
-            </TabItem>
-        </TabControl>
-        
-        <!-- Results Grid -->
-        <DataGrid Grid.Row="1" 
-                  Grid.Column="1" 
-                  ItemsSource="{Binding HttpRequestResults}" 
-                  IsReadOnly="True"
-                  CanUserResizeColumns="True">
-            <DataGrid.Columns>
-                <DataGridTemplateColumn Width="40">
-                    <DataGridTemplateColumn.Header>
-                        <TextBlock Text="" />
-                    </DataGridTemplateColumn.Header>
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <Button Command="{Binding #Root.((vm:MainWindowViewModel)DataContext).ShowDetailsCommand}"
-                                    CommandParameter="{Binding .}" 
-                                    Background="Transparent"
-                                    ToolTip.Tip="View details">
-                                <PathIcon Height="16" 
-                                          Width="16" 
-                                          Data="{StaticResource Lookup}" />
-                            </Button>
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-                <DataGridTextColumn Header="Request #" 
-                                    Binding="{Binding RequestNumber}" 
-                                    Width="Auto" />
-                <DataGridTextColumn Header="Status Code" 
-                                    Binding="{Binding ResponseCode}" 
-                                    Width="Auto" />
-                <DataGridTemplateColumn Header="Response Content" 
-                                        Width="*">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding ResponseContent, Converter={StaticResource TruncateTextConverter}, ConverterParameter=30}" 
-                                       TextTrimming="CharacterEllipsis" />
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-                <DataGridTextColumn Header="Duration" 
-                                    Binding="{Binding RequestDuration}" 
-                                    Width="Auto" />
-            </DataGrid.Columns>
-        </DataGrid>
+                </TabControl>
+                <Expander Grid.Row="1" Header="Recent requests" Margin="0,5,0,0">
+                    <TabControl Height="165">
+                        <TabItem Header="This session">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="6" Margin="0,3,0,0">
+                                    <Button Content="Open selected" Click="OpenRecentRequest_Click" IsEnabled="{Binding !!#RecentRequestList.SelectedItem}" />
+                                    <Button Content="Clear session history" Command="{Binding ClearHistoryCommand}" />
+                                </StackPanel>
+                                <ListBox x:Name="RecentRequestList" ItemsSource="{Binding RecentRequests}" DoubleTapped="RecentRequest_DoubleTapped"
+                                         KeyDown="RecentRequest_KeyDown" AutomationProperties.Name="Recent requests; Enter to open">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:RecentRequest">
+                                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </DockPanel>
+                        </TabItem>
+                        <TabItem Header="Saved files">
+                            <DockPanel>
+                            <Button DockPanel.Dock="Bottom" Content="Open selected" Click="OpenRecentFile_Click" Margin="0,3,0,0"
+                                    IsEnabled="{Binding !!#RecentFileList.SelectedItem}" />
+                            <ListBox x:Name="RecentFileList" ItemsSource="{Binding RecentFiles}" DoubleTapped="RecentFile_DoubleTapped"
+                                     KeyDown="RecentFile_KeyDown" AutomationProperties.Name="Recent files; Enter to open">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:RecentFile">
+                                        <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Path}" TextTrimming="CharacterEllipsis" />
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            </DockPanel>
+                        </TabItem>
+                    </TabControl>
+                </Expander>
+            </Grid>
+            <GridSplitter Grid.Column="1" Width="7" HorizontalAlignment="Center" ResizeDirection="Columns" />
+            <Grid Grid.Column="2" RowDefinitions="Auto,Auto,*">
+                <TextBlock Text="Response" FontSize="18" FontWeight="SemiBold" Margin="4,1,0,5" />
+                <DataGrid x:Name="BatchResults" Grid.Row="1" ItemsSource="{Binding HttpRequestResults}" SelectedItem="{Binding SelectedResult}"
+                          IsVisible="{Binding IsBatch}" Height="160" IsReadOnly="True" AutoGenerateColumns="False"
+                          Margin="0,0,0,4">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="#" Binding="{Binding RequestNumber, DataType=models:HttpRequestResult}" Width="Auto" />
+                        <DataGridTextColumn Header="Status" Binding="{Binding ResponseCode, DataType=models:HttpRequestResult}" Width="Auto" />
+                        <DataGridTextColumn Header="Duration" Binding="{Binding RequestDuration, DataType=models:HttpRequestResult}" Width="*" />
+                    </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock Grid.Row="2" Text="Send a request to see the response here."
+                           IsVisible="{Binding !HasResponse}" Margin="4,12,4,0" TextWrapping="Wrap" />
+                <Grid Grid.Row="2" RowDefinitions="Auto,*" IsVisible="{Binding HasResponse}">
+                    <TextBlock Text="{Binding ResponseSummary}" FontWeight="SemiBold" Margin="4,0,0,4" TextWrapping="Wrap" />
+                    <TabControl Grid.Row="1">
+                        <TabItem Header="Body">
+                            <TextBox x:Name="ResponseBodyView" Classes="code" IsReadOnly="True" Text="{Binding ResponseBody, Mode=OneWay}"
+                                     AcceptsReturn="True" TextWrapping="NoWrap" Watermark="Empty response body" />
+                        </TabItem>
+                        <TabItem Header="Headers">
+                            <TextBox Classes="code" IsReadOnly="True" Text="{Binding ResponseHeaders, Mode=OneWay}"
+                                     AcceptsReturn="True" TextWrapping="Wrap" Watermark="No response headers" />
+                        </TabItem>
+                        <TabItem Header="Raw">
+                            <TextBox Classes="code" IsReadOnly="True" Text="{Binding ResponseRaw, Mode=OneWay}"
+                                     AcceptsReturn="True" TextWrapping="NoWrap" Watermark="Empty response body" />
+                        </TabItem>
+                    </TabControl>
+                </Grid>
+            </Grid>
+        </Grid>
     </Grid>
 </Window>

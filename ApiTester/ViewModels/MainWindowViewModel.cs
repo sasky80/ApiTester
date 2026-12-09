@@ -1,4 +1,4 @@
-﻿namespace ApiTester.ViewModels
+namespace ApiTester.ViewModels
 {
     using System;
     using System.Collections.ObjectModel;
@@ -20,7 +20,7 @@
     using Avalonia.Controls.ApplicationLifetimes;
     using Microsoft.Extensions.DependencyInjection;
 
-    public class MainWindowViewModel : ViewModelBase
+    public partial class MainWindowViewModel : ViewModelBase
     {
         private readonly IPersistenceService _persistenceService;
         private readonly IFormatterService _formatterService;
@@ -33,13 +33,18 @@
         private const string ContentTypeText = "text/plain";
         private const string ContentTypeNone = "None";
 
-        public ObservableCollection<string> HttpMethods { get; } = new ObservableCollection<string> { "GET", "POST", "PUT", "DELETE" };
+        public ObservableCollection<string> HttpMethods { get; } = new ObservableCollection<string> { "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS" };
 
         private string _selectedHttpMethod = "GET";
         public string HttpMethod
         {
             get => _selectedHttpMethod;
-            set => this.RaiseAndSetIfChanged(ref _selectedHttpMethod, value);
+            set
+            {
+                if (string.IsNullOrWhiteSpace(value)) return;
+                if (!HttpMethods.Contains(value)) HttpMethods.Add(value);
+                this.RaiseAndSetIfChanged(ref _selectedHttpMethod, value);
+            }
         }
 
         private string _selectedContentType = ContentTypeJson;
@@ -129,11 +134,16 @@
             this.RaiseAndSetIfChanged(ref _otherEnabled, isOther, nameof(OtherEnabled));
         }
 
-        private string _url = "https://cat-fact.herokuapp.com/facts";
+        private string _url = "";
         public string Url
         {
             get => _url;
-            set => this.RaiseAndSetIfChanged(ref _url, value);
+            set
+            {
+                var oldTarget = TryResolve();
+                this.RaiseAndSetIfChanged(ref _url, value ?? "");
+                OnTargetChanged(oldTarget);
+            }
         }
 
         private string _requestBody = string.Empty;
@@ -264,7 +274,7 @@
 
         public MainWindowViewModel(IPersistenceService persistenceService, IFormatterService formatterService, IServiceProvider serviceProvider, HttpClient httpClient)
         {
-            SendCommand = ReactiveCommand.CreateFromTask(SendRequestsInParallel);
+            SendCommand = ReactiveCommand.CreateFromTask(SendSingleAsync);
             FormatCommand = ReactiveCommand.Create(Format);
             HttpRequestResults = new ObservableCollection<HttpRequestResult>();
             SaveCommand = ReactiveCommand.CreateFromTask(SaveAsync);
@@ -292,6 +302,7 @@
             ClearHeadersCommand = ReactiveCommand.Create(ClearHeaders);
 
             Headers.CollectionChanged += Headers_CollectionChanged;
+            InitializeWorkspaceCommands();
         }
 
         private Task CopyAsCurlAsync() => CopyRequestAsync(RequestExporter.CurlAsync, "Copied curl (bash/zsh) to clipboard");
@@ -313,9 +324,9 @@
         }
 
         // Snapshot editable values once so queued requests and exports use a consistent request.
-        private Func<HttpRequestMessage> CaptureRequest()
+        private Func<HttpRequestMessage> CaptureRequest(Uri? target = null)
         {
-            var url = Url;
+            var url = (target ?? ResolveTarget()).AbsoluteUri;
             var method = HttpMethod;
             var contentType = ContentType;
             var body = RequestBody;
@@ -554,55 +565,70 @@
                 : string.Empty;
         }
 
-        public async Task SendRequestsInParallel()
+        internal Task SendSingleAsync() => SendAsync(1, 1, false);
+
+        public Task SendRequestsInParallel() =>
+            SendAsync(MessageCount, SendInParallel ? NumberOfThreads : 1, MessageCount > 1);
+
+        private async Task SendAsync(int messageCount, int concurrency, bool batch)
         {
-            ValidationStatus = string.Empty;
-            var messageCount = MessageCount;
-            var concurrency = SendInParallel ? NumberOfThreads : 1;
-            if (messageCount < 1 || concurrency < 1)
+            if (IsSending) return;
+            ValidationStatus = "";
+            if (messageCount is < 1 or > 1000 || concurrency is < 1 or > 100)
             {
-                ValidationStatus = "Request count and concurrency must be at least one.";
+                ValidationStatus = "Use 1–1,000 requests and 1–100 simultaneous requests.";
                 return;
             }
 
-            var buildRequest = CaptureRequest();
-            foreach (var oldResult in HttpRequestResults)
-                oldResult.HttpResponseMessage?.Dispose();
-            HttpRequestResults.Clear();
-
-            using var semaphore = new SemaphoreSlim(Math.Min(concurrency, messageCount));
-            var tasks = Enumerable.Range(0, messageCount).Select(async i =>
+            Func<HttpRequestMessage> buildRequest;
+            try
             {
-                await semaphore.WaitAsync();
-                try
-                {
-                    var result = await SendHttpRequestAsync(i + 1, buildRequest);
-                    lock (HttpRequestResults)
-                    {
-                        HttpRequestResults.Add(result);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    var errResult = new HttpRequestResult
-                    {
-                        RequestNumber = i + 1,
-                        ResponseCode = 0,
-                        ResponseContent = ex.Message,
-                        RequestDuration = TimeSpan.Zero
-                    };
-                    lock (HttpRequestResults)
-                    {
-                        HttpRequestResults.Add(errResult);
-                    }
-                }
-                finally
-                {
-                    semaphore.Release();
-                }
-            });
+                var target = ResolveTarget();
+                buildRequest = CaptureRequest(target);
+                using var validation = buildRequest();
+                RememberRequest(target);
+            }
+            catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException)
+            {
+                ValidationStatus = $"Request not sent: {ex.Message}";
+                return;
+            }
 
-            await Task.WhenAll(tasks);
+            IsSending = true;
+            try
+            {
+                SelectedResult = null;
+                foreach (var oldResult in HttpRequestResults)
+                    oldResult.HttpResponseMessage?.Dispose();
+                HttpRequestResults.Clear();
+                IsBatch = batch;
+
+                using var semaphore = new SemaphoreSlim(Math.Min(concurrency, messageCount));
+                var tasks = Enumerable.Range(1, messageCount).Select(async number =>
+                {
+                    await semaphore.WaitAsync();
+                    try
+                    {
+                        HttpRequestResult result;
+                        try { result = await SendHttpRequestAsync(number, buildRequest); }
+                        catch (Exception ex)
+                        {
+                            result = new HttpRequestResult
+                            {
+                                RequestNumber = number, ResponseCode = 0, ResponseContent = ex.Message
+                            };
+                        }
+                        lock (HttpRequestResults)
+                        {
+                            HttpRequestResults.Add(result);
+                            if (SelectedResult == null) SelectedResult = result;
+                        }
+                    }
+                    finally { semaphore.Release(); }
+                });
+                await Task.WhenAll(tasks);
+            }
+            finally { IsSending = false; }
         }
 
         private async Task<HttpRequestResult> SendHttpRequestAsync(int requestNumber, Func<HttpRequestMessage> buildRequest)
@@ -700,26 +726,29 @@
             };
         }
 
-        private void FromPersistentDataModel(HttpRequestPersistentDataModel data)
+        private void ResetAuthentication()
         {
-            // Authentication is intentionally not persisted; do not carry it to the new URL.
             BasicUsername = BasicPassword = BearerToken = ApiKey = string.Empty;
             ApiKeyName = "X-API-KEY";
             ApiKeyLocation = "Header";
             AuthScheme = "None";
+        }
 
-            HttpMethod = data.HttpMethod;
+        private void FromPersistentDataModel(HttpRequestPersistentDataModel data)
+        {
+            ResetAuthentication();
+            Headers.Clear();
+            HttpMethod = string.IsNullOrWhiteSpace(data.HttpMethod) ? "GET" : data.HttpMethod;
             Url = data.Url;
             MessageCount = Math.Max(1, data.MessageCount);
             SendInParallel = data.SendInParallel;
             NumberOfThreads = Math.Max(1, data.NumberOfThreads);
-            RequestBody = data.RequestBody;
+            RequestBody = data.RequestBody ?? "";
             var savedHeaders = data.Headers ?? new List<SerializableHeader>();
             var savedContentType = savedHeaders.FirstOrDefault(h => string.Equals(h.Name, "Content-Type", StringComparison.OrdinalIgnoreCase));
             var contentType = data.ContentType ?? savedContentType?.Value ??
                 (data.AppJsonEnabled ? ContentTypeJson : data.AppXmlEnabled ? ContentTypeXml :
                     data.TextPlainEnabled ? ContentTypeText : ContentTypeNone);
-            Headers.Clear();
             ContentType = string.IsNullOrWhiteSpace(contentType) ? ContentTypeNone : contentType;
             foreach (var h in savedHeaders.Where(h => !string.Equals(h.Name, "Content-Type", StringComparison.OrdinalIgnoreCase)))
                 Headers.Add(new HeaderEntry { Name = h.Name, Value = h.Value });
@@ -730,14 +759,28 @@
 
         internal async Task SaveAsync()
         {
-            await _persistenceService.SaveAsync(ToPersistentDataModel());
+            ValidationStatus = "";
+            try
+            {
+                await _persistenceService.SaveAsync(ToPersistentDataModel());
+                if (_persistenceService is PersistenceService store) RememberFile(store.LastLocalPath);
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or JsonException)
+            { ValidationStatus = "Could not save the request file."; }
         }
 
         internal async Task LoadAsync()
         {
-            var data = await _persistenceService.LoadAsync();
-            if (data != null)
+            ValidationStatus = "";
+            try
+            {
+                var data = await _persistenceService.LoadAsync();
+                if (data == null) return;
                 FromPersistentDataModel(data);
+                if (_persistenceService is PersistenceService store) RememberFile(store.LastLocalPath);
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or JsonException)
+            { ValidationStatus = "Could not open the request file."; }
         }
 
         private async Task ShowDetailsAsync(HttpRequestResult httpRequestResults)
