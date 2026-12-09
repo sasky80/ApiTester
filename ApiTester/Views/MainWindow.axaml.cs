@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using ApiTester.ViewModels;
 using ApiTester.Services;
 
@@ -9,6 +10,52 @@ namespace ApiTester.Views;
 public partial class MainWindow : Window
 {
     public MainWindow() => InitializeComponent();
+
+    private void ToggleCollection_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm) vm.CollectionPaneVisible = !vm.CollectionPaneVisible;
+    }
+
+    private async void OpenCollectionFolder_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+        try
+        {
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            { Title = "Open ApiTester collection folder", AllowMultiple = false });
+            if (folders.Count == 0) return;
+            if (folders[0].TryGetLocalPath() is not { } path)
+            { vm.CollectionStatus = "Choose a local folder."; return; }
+            await vm.OpenCollectionFolderAsync(path);
+        }
+        catch (System.Exception ex) when (ex is System.IO.IOException or System.UnauthorizedAccessException or System.InvalidOperationException)
+        { vm.CollectionStatus = "The folder picker could not open this folder."; }
+    }
+
+    private async void RefreshCollection_Click(object? sender, RoutedEventArgs e)
+    { if (DataContext is MainWindowViewModel vm) await vm.RefreshCollectionAsync(); }
+
+    private async void OpenCollectionRequest_Click(object? sender, RoutedEventArgs e)
+    { if (DataContext is MainWindowViewModel vm) await vm.LoadCollectionRequestAsync(); }
+
+    private async void CollectionTree_DoubleTapped(object? sender, TappedEventArgs e)
+    { if (DataContext is MainWindowViewModel vm && vm.CanOpenCollectionRequest) await vm.LoadCollectionRequestAsync(); }
+
+    private async void CollectionTree_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || DataContext is not MainWindowViewModel vm || !vm.CanOpenCollectionRequest) return;
+        e.Handled = true;
+        await vm.LoadCollectionRequestAsync();
+    }
+
+    private async void SaveCollectionRequest_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm && await vm.SaveCollectionRequestAsync(update: false))
+            CollectionSaveButton.Flyout?.Hide();
+    }
+
+    private async void UpdateCollectionRequest_Click(object? sender, RoutedEventArgs e)
+    { if (DataContext is MainWindowViewModel vm) await vm.SaveCollectionRequestAsync(update: true); }
 
     private async void Url_PastingFromClipboard(object? sender, RoutedEventArgs e)
     {

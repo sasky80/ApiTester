@@ -1,3 +1,4 @@
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Data.Core;
@@ -20,9 +21,9 @@ public partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
 
-        // Line below is needed to remove Avalonia data validation.
-        // Without this line you will get duplicate validations from both Avalonia and CT
-        BindingPlugins.DataValidators.RemoveAt(0);
+        // Disable duplicate DataAnnotations validation without relying on plugin order.
+        foreach (var plugin in BindingPlugins.DataValidators.OfType<DataAnnotationsValidationPlugin>().ToArray())
+            BindingPlugins.DataValidators.Remove(plugin);
 
         var collection = new ServiceCollection();
         collection.AddCommonServices();

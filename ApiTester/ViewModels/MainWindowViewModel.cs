@@ -303,6 +303,7 @@ namespace ApiTester.ViewModels
 
             Headers.CollectionChanged += Headers_CollectionChanged;
             InitializeWorkspaceCommands();
+            InitializeEntraCommands();
         }
 
         private Task CopyAsCurlAsync() => CopyRequestAsync(RequestExporter.CurlAsync, "Copied curl (bash/zsh) to clipboard");
@@ -315,7 +316,8 @@ namespace ApiTester.ViewModels
             try
             {
                 using var request = CaptureRequest()();
-                await CopyToClipboardAsync(await export(request), successMessage);
+                await CopyToClipboardAsync(await export(request), AuthScheme == EntraScheme
+                    ? successMessage + " (without the Entra token)." : successMessage);
             }
             catch (Exception ex)
             {
@@ -331,7 +333,7 @@ namespace ApiTester.ViewModels
             var contentType = ContentType;
             var body = RequestBody;
             var headers = Headers.Select(h => new HeaderEntry { Name = h.Name, Value = h.Value }).ToArray();
-            var authScheme = AuthScheme;
+            var authScheme = AuthScheme == EntraScheme ? "None" : AuthScheme;
             var basicUser = BasicUsername;
             var basicPass = BasicPassword;
             var bearer = BearerToken;
@@ -580,23 +582,24 @@ namespace ApiTester.ViewModels
                 return;
             }
 
-            Func<HttpRequestMessage> buildRequest;
-            try
-            {
-                var target = ResolveTarget();
-                buildRequest = CaptureRequest(target);
-                using var validation = buildRequest();
-                RememberRequest(target);
-            }
-            catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException)
-            {
-                ValidationStatus = $"Request not sent: {ex.Message}";
-                return;
-            }
-
             IsSending = true;
             try
             {
+                Func<HttpRequestMessage> buildRequest;
+                try
+                {
+                    var target = ResolveTarget();
+                    buildRequest = CaptureRequest(target);
+                    if (AuthScheme == EntraScheme) buildRequest = await WithEntraTokenAsync(target, buildRequest);
+                    using var validation = buildRequest();
+                    RememberRequest(target);
+                }
+                catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException)
+                {
+                    ValidationStatus = $"Request not sent: {ex.Message}";
+                    return;
+                }
+
                 SelectedResult = null;
                 foreach (var oldResult in HttpRequestResults)
                     oldResult.HttpResponseMessage?.Dispose();
@@ -718,6 +721,7 @@ namespace ApiTester.ViewModels
                 Url = Url,
                 MessageCount = MessageCount,
                 SendInParallel = SendInParallel,
+                UseEntraOAuth = AuthScheme == EntraScheme,
                 NumberOfThreads = NumberOfThreads,
                 RequestBody = RequestBody,
                 ContentType = ContentType,
@@ -736,6 +740,7 @@ namespace ApiTester.ViewModels
 
         private void FromPersistentDataModel(HttpRequestPersistentDataModel data)
         {
+            DetachCollectionDocument();
             ResetAuthentication();
             Headers.Clear();
             HttpMethod = string.IsNullOrWhiteSpace(data.HttpMethod) ? "GET" : data.HttpMethod;
@@ -744,6 +749,7 @@ namespace ApiTester.ViewModels
             SendInParallel = data.SendInParallel;
             NumberOfThreads = Math.Max(1, data.NumberOfThreads);
             RequestBody = data.RequestBody ?? "";
+            if (data.UseEntraOAuth) AuthScheme = EntraScheme;
             var savedHeaders = data.Headers ?? new List<SerializableHeader>();
             var savedContentType = savedHeaders.FirstOrDefault(h => string.Equals(h.Name, "Content-Type", StringComparison.OrdinalIgnoreCase));
             var contentType = data.ContentType ?? savedContentType?.Value ??

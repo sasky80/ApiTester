@@ -69,6 +69,7 @@ public partial class MainWindowViewModel
     private void OnTargetChanged(Uri? before)
     {
         var after = TryResolve();
+        ResetEntraForTarget(after);
         if (before != null && (after == null ||
             !string.Equals(RequestWorkspace.HistoryTarget(before), RequestWorkspace.HistoryTarget(after),
             StringComparison.OrdinalIgnoreCase)))
@@ -88,10 +89,23 @@ public partial class MainWindowViewModel
         this.RaisePropertyChanged(nameof(TargetDisplay));
     }
 
-    internal void LoadWorkspace() => ApplyWorkspace(RequestWorkspace.Read());
+    internal void LoadWorkspace()
+    {
+        var settings = RequestWorkspace.Read();
+        ApplyWorkspace(settings);
+        if (!string.IsNullOrWhiteSpace(settings.CollectionFolder))
+            _ = OpenCollectionFolderAsync(settings.CollectionFolder, remember: false);
+    }
 
     internal void ApplyWorkspace(RequestWorkspace.Settings settings)
     {
+        _rememberedEntra = settings.Entra;
+        if (_rememberedEntra is { } entra)
+        {
+            EntraTenantId = entra.TenantId.ToString();
+            EntraClientId = entra.ClientId.ToString();
+            EntraScopes = string.Join(" ", entra.Scopes ?? []);
+        }
         _devBase = DevBaseUrlInput = settings.Dev ?? "";
         _testBase = TestBaseUrlInput = settings.Test ?? "";
         RecentFiles.Clear();
@@ -117,7 +131,7 @@ public partial class MainWindowViewModel
                 RequestWorkspace.ParseBase(DevBaseUrlInput).AbsoluteUri;
             var test = string.IsNullOrWhiteSpace(TestBaseUrlInput) ? "" :
                 RequestWorkspace.ParseBase(TestBaseUrlInput).AbsoluteUri;
-            RequestWorkspace.Save(new(dev, test, RecentFiles.Select(item => item.Path).ToArray()));
+            SaveWorkspaceSettings(dev, test);
             var before = TryResolve();
             _devBase = dev;
             _testBase = test;
@@ -130,6 +144,11 @@ public partial class MainWindowViewModel
         }
     }
 
+    internal Action<RequestWorkspace.Settings> WriteWorkspaceSettings { get; set; } = RequestWorkspace.Save;
+
+    private void SaveWorkspaceSettings(string dev, string test) =>
+        WriteWorkspaceSettings(new(dev, test, RecentFiles.Select(x => x.Path).ToArray(), _rememberedEntra, _collection?.Root));
+
     public ObservableCollection<RecentFile> RecentFiles { get; } = [];
     private void RememberFile(string? path)
     {
@@ -138,7 +157,7 @@ public partial class MainWindowViewModel
         if (old != null) RecentFiles.Remove(old);
         RecentFiles.Insert(0, new(Path.GetFileName(path), path));
         if (RecentFiles.Count > 12) RecentFiles.RemoveAt(RecentFiles.Count - 1);
-        try { RequestWorkspace.Save(new(_devBase, _testBase, RecentFiles.Select(x => x.Path).ToArray())); }
+        try { SaveWorkspaceSettings(_devBase, _testBase); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { ValidationStatus = "Request file is available, but the recent files list could not be saved."; }
     }

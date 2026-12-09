@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:ApiTester.ViewModels"
         xmlns:models="using:ApiTester.Models"
+        xmlns:services="using:ApiTester.Services"
         xmlns:converters="using:ApiTester.Converters"
         x:Class="ApiTester.Views.MainWindow" x:DataType="vm:MainWindowViewModel"
         Title="ApiTester" Icon="/Assets/ApiTester.ico" Width="1150" Height="740" MinWidth="720" MinHeight="460">
@@ -43,7 +44,9 @@
                     </Flyout>
                 </Button.Flyout>
             </Button>
-            <Button Grid.Column="3" Content="Copy ▾">
+            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6">
+            <Button Content="Collections" Click="ToggleCollection_Click" />
+            <Button Content="Copy ▾">
                 <Button.Flyout>
                     <MenuFlyout>
                         <MenuItem Header="Copy as cURL" Command="{Binding CopyAsCurlCommand}" />
@@ -51,6 +54,7 @@
                     </MenuFlyout>
                 </Button.Flyout>
             </Button>
+            </StackPanel>
             <ComboBox Grid.Column="5" ItemsSource="{Binding Environments}" SelectedItem="{Binding SelectedEnvironment}"
                       MinWidth="111" AutomationProperties.Name="Active environment" />
             <Button Grid.Column="6" x:Name="EnvironmentsButton" Content="Environments…" Margin="6,0,0,0">
@@ -107,8 +111,55 @@
                        IsVisible="{Binding !!ValidationStatus}" />
             <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsSending}" Height="3" />
         </StackPanel>
-        <Grid Grid.Row="3" ColumnDefinitions="*,8,*">
-            <Grid Grid.Column="0" RowDefinitions="*,Auto">
+        <Grid Grid.Row="3" ColumnDefinitions="Auto,*,8,*">
+            <Grid Grid.Column="0" Width="215" Margin="0,0,10,0" IsVisible="{Binding CollectionPaneVisible}"
+                  RowDefinitions="Auto,Auto,*,Auto,Auto">
+                <StackPanel Spacing="4" Margin="0,0,0,5">
+                    <TextBlock Text="{Binding CollectionLabel}" ToolTip.Tip="{Binding CollectionPath}"
+                               FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <WrapPanel>
+                        <Button Content="Open folder…" Click="OpenCollectionFolder_Click" Margin="0,0,5,0" />
+                        <Button Content="Refresh" Click="RefreshCollection_Click" IsEnabled="{Binding HasCollection}" />
+                    </WrapPanel>
+                </StackPanel>
+                <TextBox Grid.Row="1" Text="{Binding CollectionQuery}" Watermark="Search requests"
+                         IsEnabled="{Binding HasCollection}" AutomationProperties.Name="Search collection" Margin="0,0,0,5" />
+                <TreeView Grid.Row="2" x:Name="CollectionTree" ItemsSource="{Binding CollectionNodes}"
+                          SelectedItem="{Binding SelectedCollectionNode, Mode=TwoWay}"
+                          DoubleTapped="CollectionTree_DoubleTapped" KeyDown="CollectionTree_KeyDown"
+                          AutomationProperties.Name="Collection requests; Enter to open">
+                    <TreeView.DataTemplates>
+                        <TreeDataTemplate x:DataType="services:CollectionNode" ItemsSource="{Binding Children}">
+                            <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding RelativePath}" />
+                        </TreeDataTemplate>
+                    </TreeView.DataTemplates>
+                    <TreeView.Styles>
+                        <Style Selector="TreeViewItem"><Setter Property="IsExpanded" Value="True" /></Style>
+                    </TreeView.Styles>
+                </TreeView>
+                <StackPanel Grid.Row="3" Spacing="4" Margin="0,5,0,0">
+                    <TextBlock Text="{Binding LoadedCollectionFile}" IsVisible="{Binding CanUpdateCollectionRequest}"
+                               TextWrapping="Wrap" FontWeight="SemiBold" />
+                    <WrapPanel>
+                        <Button Content="Open" Click="OpenCollectionRequest_Click" IsEnabled="{Binding CanOpenCollectionRequest}" Margin="0,0,5,2" />
+                        <Button Content="Update loaded" Click="UpdateCollectionRequest_Click" IsEnabled="{Binding CanUpdateCollectionRequest}" Margin="0,0,0,2" />
+                    </WrapPanel>
+                    <Button Content="Save as new…" x:Name="CollectionSaveButton" IsEnabled="{Binding HasCollection}">
+                        <Button.Flyout>
+                            <Flyout>
+                                <StackPanel Width="330" Spacing="7">
+                                    <TextBlock Text="Name within the collection folder" FontWeight="SemiBold" />
+                                    <TextBox Text="{Binding NewCollectionRequest}" Watermark="Orders/List" />
+                                    <TextBlock Text="{Binding CollectionStatus}" TextWrapping="Wrap" />
+                                    <Button Content="Save new request" Click="SaveCollectionRequest_Click" />
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
+                </StackPanel>
+                <TextBlock Grid.Row="4" Text="{Binding CollectionStatus}" TextWrapping="Wrap" Margin="0,5,0,0" />
+            </Grid>
+            <Grid Grid.Column="1" RowDefinitions="*,Auto">
                 <TabControl>
                     <TabItem Header="Body">
                         <Grid RowDefinitions="Auto,Auto,*">
@@ -202,6 +253,7 @@
                             </DockPanel>
                         </TabItem>
                         <TabItem Header="Auth">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="8">
                                 <TextBlock Text="Authentication"
                                            FontWeight="Bold"
@@ -226,6 +278,8 @@
                                     <RadioButton Content="ApiKey"
                                                  GroupName="AuthScheme"
                                                  IsChecked="{Binding AuthScheme, Mode=TwoWay, Converter={StaticResource EqualityToBooleanConverter}, ConverterParameter=ApiKey}" />
+                                    <RadioButton Content="Entra OAuth" GroupName="AuthScheme" Margin="12,0,0,0"
+                                                 IsChecked="{Binding AuthScheme, Mode=TwoWay, Converter={StaticResource EqualityToBooleanConverter}, ConverterParameter=Entra}" />
                                 </WrapPanel>
 
                                 <!-- Basic Authentication -->
@@ -267,7 +321,20 @@
                                               SelectedItem="{Binding ApiKeyLocation, Mode=TwoWay}"
                                               Margin="0,0,0,4" />
                                 </StackPanel>
+                                <StackPanel Spacing="5" IsVisible="{Binding AuthScheme, Converter={StaticResource EqualityToBooleanConverter}, ConverterParameter=Entra}">
+                                    <TextBlock Text="Entra OAuth 2.0" FontWeight="SemiBold" />
+                                    <TextBox Text="{Binding EntraTenantId}" Watermark="Directory (tenant) ID" AutomationProperties.Name="Entra tenant ID" />
+                                    <TextBox Text="{Binding EntraClientId}" Watermark="Application (client) ID" AutomationProperties.Name="Entra client ID" />
+                                    <TextBox Text="{Binding EntraScopes}" Watermark="api://application-id/access_as_user" AutomationProperties.Name="Delegated API scopes" />
+                                    <TextBlock Text="{Binding TargetDisplay}" TextWrapping="Wrap" />
+                                    <WrapPanel>
+                                        <Button Content="Sign in in browser…" Command="{Binding EntraSignInCommand}" Margin="0,0,6,0" />
+                                        <Button Content="Clear local session" Command="{Binding EntraForgetCommand}" />
+                                    </WrapPanel>
+                                    <TextBlock Text="{Binding EntraStatus}" TextWrapping="Wrap" />
+                                </StackPanel>
                             </StackPanel>
+                            </ScrollViewer>
                         </TabItem>
 
                 </TabControl>
@@ -306,8 +373,8 @@
                     </TabControl>
                 </Expander>
             </Grid>
-            <GridSplitter Grid.Column="1" Width="7" HorizontalAlignment="Center" ResizeDirection="Columns" />
-            <Grid Grid.Column="2" RowDefinitions="Auto,Auto,*">
+            <GridSplitter Grid.Column="2" Width="7" HorizontalAlignment="Center" ResizeDirection="Columns" />
+            <Grid Grid.Column="3" RowDefinitions="Auto,Auto,*">
                 <TextBlock Text="Response" FontSize="18" FontWeight="SemiBold" Margin="4,1,0,5" />
                 <DataGrid x:Name="BatchResults" Grid.Row="1" ItemsSource="{Binding HttpRequestResults}" SelectedItem="{Binding SelectedResult}"
                           IsVisible="{Binding IsBatch}" Height="160" IsReadOnly="True" AutoGenerateColumns="False"

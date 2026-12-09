@@ -60,7 +60,8 @@ internal static class RequestWorkspace
     internal static string SettingsFile => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ApiTester", "workspace.json");
 
-    internal sealed record Settings(string Dev, string Test, string[]? RecentFiles);
+    internal sealed record Settings(string Dev, string Test, string[]? RecentFiles,
+        EntraOptions? Entra = null, string? CollectionFolder = null);
 
     internal static Settings Read()
     {

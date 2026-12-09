@@ -11,6 +11,7 @@ namespace ApiTester.Models
         public int MessageCount { get; set; }
         public bool SendInParallel { get; set; }
         public int NumberOfThreads { get; set; }
+        public bool UseEntraOAuth { get; set; }
         public string RequestBody { get; set; } = string.Empty;
         public System.Collections.Generic.List<SerializableHeader> Headers { get; set; } = new();
     }
