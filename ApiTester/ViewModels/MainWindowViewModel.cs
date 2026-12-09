@@ -25,6 +25,7 @@
         private readonly IPersistenceService _persistenceService;
         private readonly IFormatterService _formatterService;
         private readonly IServiceProvider _serviceProvider;
+        private readonly HttpClient _httpClient;
 
         // Constants for content types
         private const string ContentTypeJson = "application/json";
@@ -125,7 +126,7 @@
             );
 
             // Update backing field without invoking the setter to avoid recursion
-            this.RaiseAndSetIfChanged(ref _otherEnabled, isOther);
+            this.RaiseAndSetIfChanged(ref _otherEnabled, isOther, nameof(OtherEnabled));
         }
 
         private string _url = "https://cat-fact.herokuapp.com/facts";
@@ -261,7 +262,7 @@
             set => this.RaiseAndSetIfChanged(ref _canClearHeaders, value);
         }
 
-        public MainWindowViewModel(IPersistenceService persistenceService, IFormatterService formatterService, IServiceProvider serviceProvider)
+        public MainWindowViewModel(IPersistenceService persistenceService, IFormatterService formatterService, IServiceProvider serviceProvider, HttpClient httpClient)
         {
             SendCommand = ReactiveCommand.CreateFromTask(SendRequestsInParallel);
             FormatCommand = ReactiveCommand.Create(Format);
@@ -275,6 +276,7 @@
             _persistenceService = persistenceService;
             _formatterService = formatterService;
             _serviceProvider = serviceProvider;
+            _httpClient = httpClient;
 
             // Initialize headers: add Content-Type only when a content type is selected
             if (Headers.Count == 0 && !string.Equals(ContentType, ContentTypeNone, StringComparison.OrdinalIgnoreCase))
@@ -292,88 +294,41 @@
             Headers.CollectionChanged += Headers_CollectionChanged;
         }
 
-        private async Task CopyAsCurlAsync()
+        private Task CopyAsCurlAsync() => CopyRequestAsync(RequestExporter.CurlAsync, "Copied curl (bash/zsh) to clipboard");
+
+        private Task CopyAsPowerShellAsync() => CopyRequestAsync(RequestExporter.PowerShellAsync, "Copied PowerShell snippet to clipboard");
+
+        private async Task CopyRequestAsync(Func<HttpRequestMessage, Task<string>> export, string successMessage)
         {
+            ValidationStatus = string.Empty;
             try
             {
-                // Build curl
-                var sb = new System.Text.StringBuilder();
-                sb.Append("curl");
-                sb.Append(" -X ").Append(HttpMethod);
-
-                // Prepare headers list (avoid modifying original collection)
-                var headerPairs = Headers
-                    .Where(h => !string.IsNullOrWhiteSpace(h?.Name))
-                    .Select(h => new KeyValuePair<string, string>(h.Name!, h.Value ?? string.Empty))
-                    .ToList();
-
-                var url = Url;
-                ApplyAuthentication(headerPairs, ref url);
-
-                // Headers
-                foreach (var h in headerPairs)
-                {
-                    sb.Append(" -H ")
-                      .Append('"')
-                      .Append(h.Key)
-                      .Append(": ")
-                      .Append(h.Value?.Replace("\"", "\\\"") ?? string.Empty)
-                      .Append('"');
-                }
-
-                // Body
-                if (!string.IsNullOrEmpty(RequestBody))
-                {
-                    sb.Append(" -d ")
-                      .Append('"')
-                      .Append(RequestBody.Replace("\"", "\\\""))
-                      .Append('"');
-                }
-
-                sb.Append(' ').Append(url);
-
-                var curl = sb.ToString();
-
-                // Copy to clipboard via Avalonia (preferred cross-platform API)
-                await CopyToClipboardAsync(curl, "Copied curl to clipboard");
+                using var request = CaptureRequest()();
+                await CopyToClipboardAsync(await export(request), successMessage);
             }
-            catch
+            catch (Exception ex)
             {
-                // ignore
+                ValidationStatus = $"Could not copy request: {ex.Message}";
             }
         }
 
-        private async Task CopyAsPowerShellAsync()
+        // Snapshot editable values once so queued requests and exports use a consistent request.
+        private Func<HttpRequestMessage> CaptureRequest()
         {
-            try
-            {
-                // Build a PowerShell Invoke-RestMethod snippet
-                var headersPairs = Headers.Where(h => !string.IsNullOrWhiteSpace(h?.Name)).ToDictionary(h => h.Name!, h => h.Value ?? string.Empty, StringComparer.OrdinalIgnoreCase);
-
-                var uri = Url;
-                ApplyAuthentication(headersPairs.ToList(), ref uri);
-
-                // Build headers hashtable literal
-                var sb = new System.Text.StringBuilder();
-                sb.AppendLine("$headers = @{");
-                foreach (var kv in headersPairs)
-                {
-                    var val = kv.Value.Replace("`", "``").Replace("\"", "\"\"");
-                    sb.AppendLine($"    '{kv.Key}' = '{val}'");
-                }
-                sb.AppendLine("}");
-                sb.AppendLine($"$body = @'\n{RequestBody}\n'@");
-                sb.AppendLine($"Invoke-RestMethod -Uri '{uri}' -Method {HttpMethod} -Headers $headers -Body $body");
-
-                var psSnippet = sb.ToString();
-
-                // Copy to clipboard
-                await CopyToClipboardAsync(psSnippet, "Copied PowerShell snippet to clipboard");
-            }
-            catch
-            {
-                // ignore
-            }
+            var url = Url;
+            var method = HttpMethod;
+            var contentType = ContentType;
+            var body = RequestBody;
+            var headers = Headers.Select(h => new HeaderEntry { Name = h.Name, Value = h.Value }).ToArray();
+            var authScheme = AuthScheme;
+            var basicUser = BasicUsername;
+            var basicPass = BasicPassword;
+            var bearer = BearerToken;
+            var apiKey = ApiKey;
+            var apiKeyLocation = ApiKeyLocation;
+            var apiKeyName = ApiKeyName;
+            return () => MessageBuilder.BuildRequest(url, method, contentType, body, headers,
+                authScheme, basicUser, basicPass, bearer, apiKey, apiKeyLocation, apiKeyName);
         }
 
         // Authentication
@@ -540,7 +495,7 @@
             else if (string.Equals(e.PropertyName, nameof(HeaderEntry.Name), StringComparison.OrdinalIgnoreCase))
             {
                 // Ensure the first header keeps the Content-Type name
-                if (hdr == Headers.FirstOrDefault())
+                if (hdr.IsFixed && hdr == Headers.FirstOrDefault())
                 {
                     if (!string.Equals(hdr.Name, "Content-Type", StringComparison.OrdinalIgnoreCase))
                     {
@@ -552,7 +507,7 @@
 
         private void RemoveSelectedHeader()
         {
-            if (SelectedHeader != null && SelectedHeader != Headers.FirstOrDefault())
+            if (SelectedHeader is { IsFixed: false })
             {
                 Headers.Remove(SelectedHeader);
             }
@@ -601,20 +556,27 @@
 
         public async Task SendRequestsInParallel()
         {
-            if (!TryFormatRequestBody())
+            ValidationStatus = string.Empty;
+            var messageCount = MessageCount;
+            var concurrency = SendInParallel ? NumberOfThreads : 1;
+            if (messageCount < 1 || concurrency < 1)
             {
+                ValidationStatus = "Request count and concurrency must be at least one.";
                 return;
             }
 
+            var buildRequest = CaptureRequest();
+            foreach (var oldResult in HttpRequestResults)
+                oldResult.HttpResponseMessage?.Dispose();
             HttpRequestResults.Clear();
 
-            var semaphore = new SemaphoreSlim(NumberOfThreads);
-            var tasks = Enumerable.Range(0, MessageCount).Select(async i =>
+            using var semaphore = new SemaphoreSlim(Math.Min(concurrency, messageCount));
+            var tasks = Enumerable.Range(0, messageCount).Select(async i =>
             {
                 await semaphore.WaitAsync();
                 try
                 {
-                    var result = await SendHttpRequestAsync(i + 1);
+                    var result = await SendHttpRequestAsync(i + 1, buildRequest);
                     lock (HttpRequestResults)
                     {
                         HttpRequestResults.Add(result);
@@ -643,23 +605,27 @@
             await Task.WhenAll(tasks);
         }
 
-        private async Task<HttpRequestResult> SendHttpRequestAsync(int requestNumber)
+        private async Task<HttpRequestResult> SendHttpRequestAsync(int requestNumber, Func<HttpRequestMessage> buildRequest)
         {
-            using (var client = new HttpClient())
+            using var request = buildRequest();
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            var response = await _httpClient.SendAsync(request);
+            stopwatch.Stop();
+            try
             {
-                var request = MessageBuilder.BuildRequest(Url, HttpMethod, ContentType, RequestBody, Headers, AuthScheme, BasicUsername, BasicPassword, BearerToken, ApiKey, ApiKeyLocation, ApiKeyName);
-                var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-                var response = await client.SendAsync(request);
-                stopwatch.Stop();
-
                 return new HttpRequestResult
                 {
                     RequestNumber = requestNumber,
                     ResponseCode = (int)response.StatusCode,
-                    ResponseContent = (await response.Content.ReadAsStringAsync()),
+                    ResponseContent = await response.Content.ReadAsStringAsync(),
                     RequestDuration = stopwatch.Elapsed,
                     HttpResponseMessage = response
                 };
+            }
+            catch
+            {
+                response.Dispose();
+                throw;
             }
         }
 
@@ -702,6 +668,22 @@
             return false;
         }
 
+        private static readonly HashSet<string> SensitiveHeaderNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Authorization", "Proxy-Authorization", "Cookie", "Cookie2", "Set-Cookie",
+            "X-API-Key", "API-Key", "ApiKey", "X-Auth-Token", "X-Access-Token", "X-Api-Token",
+            "Ocp-Apim-Subscription-Key", "X-Amz-Security-Token"
+        };
+
+        private bool IsSensitiveHeader(string name)
+        {
+            var normalized = name.Trim();
+            return SensitiveHeaderNames.Contains(normalized) ||
+                (string.Equals(ApiKeyLocation, "Header", StringComparison.OrdinalIgnoreCase) &&
+                 !string.IsNullOrWhiteSpace(ApiKeyName) &&
+                 string.Equals(normalized, ApiKeyName.Trim(), StringComparison.OrdinalIgnoreCase));
+        }
+
         private HttpRequestPersistentDataModel ToPersistentDataModel()
         {
             return new HttpRequestPersistentDataModel
@@ -712,74 +694,50 @@
                 SendInParallel = SendInParallel,
                 NumberOfThreads = NumberOfThreads,
                 RequestBody = RequestBody,
-                Headers = Headers.Select(h => new SerializableHeader { Name = h.Name, Value = h.Value }).ToList()
+                ContentType = ContentType,
+                Headers = Headers.Where(h => !string.IsNullOrWhiteSpace(h.Name) && !IsSensitiveHeader(h.Name))
+                    .Select(h => new SerializableHeader { Name = h.Name, Value = h.Value }).ToList()
             };
         }
 
         private void FromPersistentDataModel(HttpRequestPersistentDataModel data)
         {
+            // Authentication is intentionally not persisted; do not carry it to the new URL.
+            BasicUsername = BasicPassword = BearerToken = ApiKey = string.Empty;
+            ApiKeyName = "X-API-KEY";
+            ApiKeyLocation = "Header";
+            AuthScheme = "None";
+
             HttpMethod = data.HttpMethod;
             Url = data.Url;
-            AppJsonEnabled = data.AppJsonEnabled;
-            AppXmlEnabled = data.AppXmlEnabled;
-            TextPlainEnabled = data.TextPlainEnabled;
-            MessageCount = data.MessageCount;
+            MessageCount = Math.Max(1, data.MessageCount);
             SendInParallel = data.SendInParallel;
-            NumberOfThreads = data.NumberOfThreads;
+            NumberOfThreads = Math.Max(1, data.NumberOfThreads);
             RequestBody = data.RequestBody;
-            // Load headers and derive ContentType from Content-Type header (if present)
+            var savedHeaders = data.Headers ?? new List<SerializableHeader>();
+            var savedContentType = savedHeaders.FirstOrDefault(h => string.Equals(h.Name, "Content-Type", StringComparison.OrdinalIgnoreCase));
+            var contentType = data.ContentType ?? savedContentType?.Value ??
+                (data.AppJsonEnabled ? ContentTypeJson : data.AppXmlEnabled ? ContentTypeXml :
+                    data.TextPlainEnabled ? ContentTypeText : ContentTypeNone);
             Headers.Clear();
-            if (data.Headers != null && data.Headers.Count > 0)
-            {
-                // Prefer Content-Type header and place it as the first row
-                var ct = data.Headers.FirstOrDefault(h => string.Equals(h.Name, "Content-Type", StringComparison.OrdinalIgnoreCase));
-                if (ct != null)
-                {
-                    Headers.Add(new HeaderEntry { Name = "Content-Type", Value = ct.Value, IsFixed = true });
-                }
+            ContentType = string.IsNullOrWhiteSpace(contentType) ? ContentTypeNone : contentType;
+            foreach (var h in savedHeaders.Where(h => !string.Equals(h.Name, "Content-Type", StringComparison.OrdinalIgnoreCase)))
+                Headers.Add(new HeaderEntry { Name = h.Name, Value = h.Value });
 
-                foreach (var h in data.Headers.Where(h => !string.Equals(h.Name, "Content-Type", StringComparison.OrdinalIgnoreCase)))
-                {
-                    Headers.Add(new HeaderEntry { Name = h.Name, Value = h.Value, IsFixed = false });
-                }
-            }
-            else
-            {
-                // No saved headers: keep a default Content-Type row
-                Headers.Add(new HeaderEntry { Name = "Content-Type", Value = ContentType, IsFixed = true });
-            }
-
-            // If a Content-Type header was present, set ContentType from it
-            var first = Headers.FirstOrDefault();
-            if (first != null && string.Equals(first.Name, "Content-Type", StringComparison.OrdinalIgnoreCase))
-            {
-                // If persisted value is empty, interpret as None
-                ContentType = string.IsNullOrWhiteSpace(first.Value) ? "None" : first.Value;
-            }
-
-            // If the loaded content type is custom (Other), populate the CustomContentType textbox
-            if (OtherEnabled)
-            {
-                CustomContentType = ContentType;
-            }
-
+            CustomContentType = OtherEnabled ? ContentType : string.Empty;
             ValidateHeaders();
-            UpdateContentTypeHeader();
         }
 
-        private async Task SaveAsync()
+        internal async Task SaveAsync()
         {
             await _persistenceService.SaveAsync(ToPersistentDataModel());
         }
 
-        private async Task LoadAsync()
+        internal async Task LoadAsync()
         {
             var data = await _persistenceService.LoadAsync();
-
             if (data != null)
-            {
                 FromPersistentDataModel(data);
-            }
         }
 
         private async Task ShowDetailsAsync(HttpRequestResult httpRequestResults)
@@ -818,64 +776,6 @@
             catch
             {
                 // ignore clipboard errors
-            }
-        }
-
-        private void ApplyAuthentication(List<KeyValuePair<string, string>> headers, ref string url)
-        {
-            var hasAuthorizationHeader = headers.Any(h => string.Equals(h.Key, "Authorization", StringComparison.OrdinalIgnoreCase));
-
-            // Basic auth
-            if (string.Equals(AuthScheme, "Basic", StringComparison.OrdinalIgnoreCase) && !hasAuthorizationHeader)
-            {
-                try
-                {
-                    var credBytes = System.Text.Encoding.UTF8.GetBytes($"{BasicUsername}:{BasicPassword}");
-                    var b64 = Convert.ToBase64String(credBytes);
-                    headers.Add(new KeyValuePair<string, string>("Authorization", $"Basic {b64}"));
-                }
-                catch
-                {
-                    // ignore encoding issues
-                }
-            }
-
-            // Bearer token
-            if (string.Equals(AuthScheme, "Bearer", StringComparison.OrdinalIgnoreCase) && !hasAuthorizationHeader && !string.IsNullOrEmpty(BearerToken))
-            {
-                headers.Add(new KeyValuePair<string, string>("Authorization", $"Bearer {BearerToken}"));
-            }
-
-            // ApiKey
-            var apiKeyLocation = string.IsNullOrWhiteSpace(ApiKeyLocation) ? "Header" : ApiKeyLocation;
-            if (string.Equals(AuthScheme, "ApiKey", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(ApiKey))
-            {
-                var name = string.IsNullOrWhiteSpace(ApiKeyName) ? "X-API-KEY" : ApiKeyName;
-                if (string.Equals(apiKeyLocation, "Header", StringComparison.OrdinalIgnoreCase))
-                {
-                    // Find existing header (case-insensitive). If present, replace its value; otherwise add it.
-                    var idx = headers.FindIndex(h => string.Equals(h.Key, name, StringComparison.OrdinalIgnoreCase));
-                    if (idx >= 0)
-                    {
-                        headers[idx] = new KeyValuePair<string, string>(name, ApiKey);
-                    }
-                    else
-                    {
-                        headers.Add(new KeyValuePair<string, string>(name, ApiKey));
-                    }
-                }
-                else if (string.Equals(apiKeyLocation, "Query", StringComparison.OrdinalIgnoreCase))
-                {
-                    try
-                    {
-                        var sep = url.Contains("?") ? "&" : "?";
-                        url = url + sep + Uri.EscapeDataString(name) + "=" + Uri.EscapeDataString(ApiKey);
-                    }
-                    catch
-                    {
-                        // ignore URL encoding issues
-                    }
-                }
             }
         }
     }

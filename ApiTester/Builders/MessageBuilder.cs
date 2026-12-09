@@ -8,46 +8,66 @@ namespace ApiTester.Builders
 
     public static class MessageBuilder
     {
-        // BuildRequest method
-        // This method is used to build an HttpRequestMessage object
-        // based on the provided parameters.
-        // The method accepts a URL, method, content type, and body as parameters.
-        // The method creates a new HttpRequestMessage object with the provided method and URL.
-        // If the method is POST or PUT, the method creates a new StringContent object
-        // with the provided body and content type.
-        // The method sets the content of the HttpRequestMessage object to the created StringContent object
-        // and sets the content type header of the HttpRequestMessage object to the provided content type.
-        // The method returns the created HttpRequestMessage object.
-
         public static HttpRequestMessage BuildRequest(string url, string method, string contentType, string body, IEnumerable<HeaderEntry>? headers = null, string? authScheme = null, string? basicUser = null, string? basicPass = null, string? bearerToken = null, string? apiKey = null, string? apiKeyLocation = null, string? apiKeyName = null)
         {
             var request = new HttpRequestMessage(new HttpMethod(method), url);
-
-            if (method.Equals("POST", StringComparison.OrdinalIgnoreCase) || method.Equals("PUT", StringComparison.OrdinalIgnoreCase))
+            try
             {
-                if (!string.IsNullOrEmpty(body))
-                {
-                    request.Content = new StringContent(body);
-                    // Only set Content-Type header if a real content type was selected (not 'None')
-                    if (!string.IsNullOrWhiteSpace(contentType) && !string.Equals(contentType, "None", StringComparison.OrdinalIgnoreCase))
-                    {
-                        request.Content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
-                    }
-                }
+                PopulateContentAndHeaders(request, contentType, body, headers);
+                ApplyAuthentication(request, authScheme, basicUser, basicPass, bearerToken, apiKey, apiKeyLocation, apiKeyName);
+                return request;
+            }
+            catch
+            {
+                request.Dispose();
+                throw;
+            }
+        }
+
+        private static void PopulateContentAndHeaders(HttpRequestMessage request, string contentType, string body, IEnumerable<HeaderEntry>? headers)
+        {
+            var method = request.Method;
+            var hasContentType = !string.IsNullOrWhiteSpace(contentType)
+                && !string.Equals(contentType.Trim(), "None", StringComparison.OrdinalIgnoreCase);
+            if (!string.IsNullOrEmpty(body) || (hasContentType &&
+                (method == HttpMethod.Post || method == HttpMethod.Put || method == HttpMethod.Patch)))
+            {
+                var mediaType = hasContentType ? MediaTypeHeaderValue.Parse(contentType) : null;
+                var charset = mediaType?.CharSet?.Trim('"');
+                var encoding = string.IsNullOrWhiteSpace(charset) ? new System.Text.UTF8Encoding(false, true) :
+                    System.Text.Encoding.GetEncoding(charset, System.Text.EncoderFallback.ExceptionFallback, System.Text.DecoderFallback.ExceptionFallback);
+                request.Content = new ByteArrayContent(encoding.GetBytes(body ?? string.Empty));
+                request.Content.Headers.ContentType = mediaType;
             }
 
-            if (headers != null)
-            {
-                foreach (var h in headers)
-                {
-                    if (!string.IsNullOrWhiteSpace(h?.Name))
-                    {
-                        // Use TryAddWithoutValidation to allow any header names/values
-                        request.Headers.TryAddWithoutValidation(h.Name, h?.Value ?? string.Empty);
-                    }
-                }
-            }
+            if (headers == null)
+                return;
 
+            foreach (var header in headers)
+            {
+                var name = header?.Name?.Trim();
+                if (string.IsNullOrEmpty(name) || name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var value = header!.Value ?? string.Empty;
+                if (request.Headers.TryAddWithoutValidation(name, value))
+                    continue;
+
+                if (request.Content == null)
+                {
+                    request.Content = new ByteArrayContent(Array.Empty<byte>());
+                    if (hasContentType)
+                        request.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(contentType);
+                }
+
+                if (!request.Content.Headers.TryAddWithoutValidation(name, value))
+                    throw new FormatException($"Header '{name}' is not valid for an HTTP request.");
+            }
+        }
+
+        private static void ApplyAuthentication(HttpRequestMessage request, string? authScheme, string? basicUser,
+            string? basicPass, string? bearerToken, string? apiKey, string? apiKeyLocation, string? apiKeyName)
+        {
             // Apply authentication (if not already present in headers)
             if (!string.IsNullOrWhiteSpace(authScheme))
             {
@@ -69,10 +89,12 @@ namespace ApiTester.Builders
                 }
                 else if (string.Equals(scheme, "ApiKey", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(apiKey))
                 {
-                    if (string.Equals(apiKeyLocation, "Header", StringComparison.OrdinalIgnoreCase))
+                    if (!string.Equals(apiKeyLocation, "Query", StringComparison.OrdinalIgnoreCase))
                     {
                         var headerName = string.IsNullOrWhiteSpace(apiKeyName) ? "X-API-KEY" : apiKeyName;
-                        request.Headers.TryAddWithoutValidation(headerName, apiKey);
+                        request.Headers.Remove(headerName);
+                        if (!request.Headers.TryAddWithoutValidation(headerName, apiKey))
+                            throw new FormatException("Invalid API key header name.");
                     }
                     else // Query
                     {
@@ -85,8 +107,6 @@ namespace ApiTester.Builders
                     }
                 }
             }
-
-            return request;
         }
     }
 }

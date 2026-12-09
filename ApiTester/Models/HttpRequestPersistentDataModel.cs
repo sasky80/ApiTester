@@ -4,6 +4,7 @@ namespace ApiTester.Models
     {
         public string HttpMethod { get; set; } = string.Empty;
         public string Url { get; set; } = string.Empty;
+        public string? ContentType { get; set; }
         public bool AppJsonEnabled { get; set; }
         public bool AppXmlEnabled { get; set; }
         public bool TextPlainEnabled { get; set; }

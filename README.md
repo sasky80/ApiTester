@@ -50,22 +50,15 @@ dotnet run
   - Bearer uses `Authorization: Bearer <token>`.
   - ApiKey by default adds a header named `X-API-KEY`; change the name in the `API Key` panel if you need a different header or query parameter name.
 
-  ### Copying to PowerShell
+## Request fidelity and exports
 
-  If you paste a curl command (the app's "Copy as curl" output) into PowerShell, note that PowerShell's `-Headers` parameter expects a hashtable / IDictionary rather than curl-style `-H` strings. If you prefer to run requests from PowerShell, you can convert the curl headers into a hashtable or use the `Invoke-RestMethod` approach shown below.
-
-  Quick PowerShell example (equivalent to a curl with JSON + header):
-
-  ```powershell
-  $uri = 'https://example.com/api'
-  $body = '{"name":"value"}'
-  $headers = @{ 'Content-Type' = 'application/json'; 'X-API-KEY' = 'your_key' }
-  Invoke-RestMethod -Uri $uri -Method POST -Headers $headers -Body $body
-  ```
+- Send uses the body exactly as entered (UTF-8 unless Content-Type declares a different supported charset). Use **Format** explicitly if you want to format JSON or XML. A batch snapshots the current request, and only runs concurrently when **Send in parallel** is enabled.
+- Both clipboard exports use the same request builder as Send. The cURL command targets bash/zsh; use the PowerShell export in PowerShell instead. The exports include the authentication attached to the request and may contain secrets.
+- The app shows redirect responses directly, without following them or carrying cookies between requests.
 
 ## Security
 
-The app persists request configuration but avoids writing authentication secrets to saved JSON by default.
+Request files do not store values entered in the authentication pane. Saving also omits well-known credential headers (such as Authorization, Cookie and X-API-Key) and the configured API key header. Loading a request resets the previous authentication pane. Review files before sharing: the URL, body and other custom headers are saved as entered, and older files may already contain credentials.
 
 ## Next steps / Improvements
 
