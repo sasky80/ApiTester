@@ -41,9 +41,10 @@ namespace ApiTester.ViewModels
             get => _selectedHttpMethod;
             set
             {
-                if (string.IsNullOrWhiteSpace(value)) return;
+                if (string.IsNullOrWhiteSpace(value) || _selectedHttpMethod == value) return;
                 if (!HttpMethods.Contains(value)) HttpMethods.Add(value);
                 this.RaiseAndSetIfChanged(ref _selectedHttpMethod, value);
+                InvalidateResponse();
             }
         }
 
@@ -59,69 +60,26 @@ namespace ApiTester.ViewModels
             }
         }
 
-        public bool AppJsonEnabled
-        {
-            get => _selectedContentType == ContentTypeJson;
-            set
-            {
-                if (value)
-                {
-                    this.RaiseAndSetIfChanged(ref _selectedContentType, ContentTypeJson);
-                    UpdateContentTypeHeader();
-                    NotifyContentTypeChanged();
-                }
-            }
-        }
+        private const string OtherContentType = "Other…";
+        public string[] BodyContentTypes { get; } =
+            [ContentTypeNone, ContentTypeJson, ContentTypeXml, ContentTypeText, OtherContentType];
 
-        public bool NoneEnabled
+        public string BodyContentType
         {
-            get => string.Equals(_selectedContentType, ContentTypeNone, StringComparison.OrdinalIgnoreCase);
+            get => OtherEnabled ? OtherContentType : BodyContentTypes
+                .FirstOrDefault(type => type.Equals(ContentType, StringComparison.OrdinalIgnoreCase)) ?? ContentTypeNone;
             set
             {
-                if (value)
-                {
-                    this.RaiseAndSetIfChanged(ref _selectedContentType, ContentTypeNone);
-                    UpdateContentTypeHeader();
-                    NotifyContentTypeChanged();
-                }
-            }
-        }
-
-        public bool AppXmlEnabled
-        {
-            get => _selectedContentType == ContentTypeXml;
-            set
-            {
-                if (value)
-                {
-                    this.RaiseAndSetIfChanged(ref _selectedContentType, ContentTypeXml);
-                    UpdateContentTypeHeader();
-                    NotifyContentTypeChanged();
-                }
-            }
-        }
-
-        public bool TextPlainEnabled
-        {
-            get => _selectedContentType == ContentTypeText;
-            set
-            {
-                if (value)
-                {
-                    this.RaiseAndSetIfChanged(ref _selectedContentType, ContentTypeText);
-                    UpdateContentTypeHeader();
-                    NotifyContentTypeChanged();
-                }
+                if (string.IsNullOrEmpty(value) || value == BodyContentType) return;
+                if (value == OtherContentType)
+                    ContentType = string.IsNullOrWhiteSpace(CustomContentType) ? "" : CustomContentType;
+                else if (BodyContentTypes.Contains(value))
+                    ContentType = value;
             }
         }
 
         private void NotifyContentTypeChanged()
         {
-            // Derived boolean properties need explicit notifications
-            this.RaisePropertyChanged(nameof(AppJsonEnabled));
-            this.RaisePropertyChanged(nameof(AppXmlEnabled));
-            this.RaisePropertyChanged(nameof(TextPlainEnabled));
-            this.RaisePropertyChanged(nameof(NoneEnabled));
             // Other is true when ContentType is not one of the knowns
             var isOther = !(
                 string.Equals(ContentType, ContentTypeJson, StringComparison.OrdinalIgnoreCase) ||
@@ -132,6 +90,7 @@ namespace ApiTester.ViewModels
 
             // Update backing field without invoking the setter to avoid recursion
             this.RaiseAndSetIfChanged(ref _otherEnabled, isOther, nameof(OtherEnabled));
+            this.RaisePropertyChanged(nameof(BodyContentType));
         }
 
         private string _url = "";
@@ -157,15 +116,25 @@ namespace ApiTester.ViewModels
         public string ValidationStatus
         {
             get => _validationStatus;
-            set => this.RaiseAndSetIfChanged(ref _validationStatus, value);
+            set
+            {
+                this.RaiseAndSetIfChanged(ref _validationStatus, value);
+                this.RaisePropertyChanged(nameof(HasValidationStatus));
+            }
         }
+        public bool HasValidationStatus => !string.IsNullOrWhiteSpace(ValidationStatus);
 
         private string _copyStatusMessage = string.Empty;
         public string CopyStatusMessage
         {
             get => _copyStatusMessage;
-            set => this.RaiseAndSetIfChanged(ref _copyStatusMessage, value);
+            set
+            {
+                this.RaiseAndSetIfChanged(ref _copyStatusMessage, value);
+                this.RaisePropertyChanged(nameof(HasCopyStatus));
+            }
         }
+        public bool HasCopyStatus => !string.IsNullOrWhiteSpace(CopyStatusMessage);
 
         private int _messageCount = 1;
         public int MessageCount
@@ -244,19 +213,7 @@ namespace ApiTester.ViewModels
         }
 
         private bool _otherEnabled;
-        public bool OtherEnabled
-        {
-            get => _otherEnabled;
-            set
-            {
-                this.RaiseAndSetIfChanged(ref _otherEnabled, value);
-                if (value)
-                {
-                    // activate other: set ContentType to the custom value (or empty) so the predefined radio buttons become false
-                    ContentType = string.IsNullOrWhiteSpace(CustomContentType) ? string.Empty : CustomContentType;
-                }
-            }
-        }
+        public bool OtherEnabled => _otherEnabled;
 
         private bool _canRemoveHeader;
         public bool CanRemoveHeader
@@ -576,6 +533,8 @@ namespace ApiTester.ViewModels
         {
             if (IsSending) return;
             ValidationStatus = "";
+            InvalidateResponse();
+            var revision = _responseRevision;
             if (messageCount is < 1 or > 1000 || concurrency is < 1 or > 100)
             {
                 ValidationStatus = "Use 1–1,000 requests and 1–100 simultaneous requests.";
@@ -589,9 +548,12 @@ namespace ApiTester.ViewModels
                 try
                 {
                     var target = ResolveTarget();
+                    var destination = TargetDisplay;
                     buildRequest = CaptureRequest(target);
                     if (AuthScheme == EntraScheme) buildRequest = await WithEntraTokenAsync(target, buildRequest);
+                    if (revision != _responseRevision) return;
                     using var validation = buildRequest();
+                    ResponseSource = $"Sent · {validation.Method} {target.AbsolutePath} · {destination}";
                     RememberRequest(target);
                 }
                 catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException)
@@ -600,10 +562,6 @@ namespace ApiTester.ViewModels
                     return;
                 }
 
-                SelectedResult = null;
-                foreach (var oldResult in HttpRequestResults)
-                    oldResult.HttpResponseMessage?.Dispose();
-                HttpRequestResults.Clear();
                 IsBatch = batch;
 
                 using var semaphore = new SemaphoreSlim(Math.Min(concurrency, messageCount));
@@ -612,6 +570,7 @@ namespace ApiTester.ViewModels
                     await semaphore.WaitAsync();
                     try
                     {
+                        if (revision != _responseRevision) return;
                         HttpRequestResult result;
                         try { result = await SendHttpRequestAsync(number, buildRequest); }
                         catch (Exception ex)
@@ -623,6 +582,11 @@ namespace ApiTester.ViewModels
                         }
                         lock (HttpRequestResults)
                         {
+                            if (revision != _responseRevision)
+                            {
+                                result.HttpResponseMessage?.Dispose();
+                                return;
+                            }
                             HttpRequestResults.Add(result);
                             if (SelectedResult == null) SelectedResult = result;
                         }
@@ -740,6 +704,7 @@ namespace ApiTester.ViewModels
 
         private void FromPersistentDataModel(HttpRequestPersistentDataModel data)
         {
+            InvalidateResponse();
             DetachCollectionDocument();
             ResetAuthentication();
             Headers.Clear();

@@ -22,8 +22,29 @@ public partial class MainWindowViewModel
     public bool CollectionPaneVisible
     {
         get => _collectionPaneVisible;
-        set => this.RaiseAndSetIfChanged(ref _collectionPaneVisible, value);
+        set
+        {
+            this.RaiseAndSetIfChanged(ref _collectionPaneVisible, value);
+            this.RaisePropertyChanged(nameof(ShowWorkbench));
+            this.RaisePropertyChanged(nameof(CollectionToggleLabel));
+        }
     }
+    private bool _isCompact;
+    public bool IsCompact
+    {
+        get => _isCompact;
+        set
+        {
+            if (_isCompact == value) return;
+            this.RaiseAndSetIfChanged(ref _isCompact, value);
+            if (value) CollectionPaneVisible = false;
+            this.RaisePropertyChanged(nameof(ShowWorkbench));
+            this.RaisePropertyChanged(nameof(CollectionToggleLabel));
+        }
+    }
+    public bool ShowWorkbench => !IsCompact || !CollectionPaneVisible;
+    public string CollectionToggleLabel => IsCompact && CollectionPaneVisible ? "Back to request" : "Collections";
+
     public bool HasCollection => _collection != null;
     public string CollectionLabel => _collection == null ? "No folder open" :
         Path.GetFileName(Path.TrimEndingDirectorySeparator(_collection.Root));
@@ -154,7 +175,8 @@ public partial class MainWindowViewModel
             if (revision != _collectionRevision) return;
             FromPersistentDataModel(request.Data);
             SetLoadedDocument(path, request.Hash);
-            CollectionStatus = $"Opened {path}. The request was not sent.";
+            CollectionStatus = "";
+            if (IsCompact) CollectionPaneVisible = false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or FormatException)
         { if (revision == _collectionRevision) CollectionStatus = "Cannot open the collection request. Check the file format and access."; }

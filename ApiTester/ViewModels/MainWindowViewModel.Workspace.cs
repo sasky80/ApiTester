@@ -25,6 +25,7 @@ public partial class MainWindowViewModel
             if (value == null || value == _environment) return;
             var oldTarget = TryResolve();
             this.RaiseAndSetIfChanged(ref _environment, value);
+            InvalidateResponse();
             OnTargetChanged(oldTarget);
         }
     }
@@ -69,6 +70,7 @@ public partial class MainWindowViewModel
     private void OnTargetChanged(Uri? before)
     {
         var after = TryResolve();
+        if (before != after) InvalidateResponse();
         ResetEntraForTarget(after);
         if (before != null && (after == null ||
             !string.Equals(RequestWorkspace.HistoryTarget(before), RequestWorkspace.HistoryTarget(after),
@@ -226,6 +228,28 @@ public partial class MainWindowViewModel
     {
         get => _isBatch;
         private set => this.RaiseAndSetIfChanged(ref _isBatch, value);
+    }
+
+    private int _responseRevision;
+    private void InvalidateResponse()
+    {
+        lock (HttpRequestResults)
+        {
+            _responseRevision++;
+            SelectedResult = null;
+            foreach (var oldResult in HttpRequestResults)
+                oldResult.HttpResponseMessage?.Dispose();
+            HttpRequestResults.Clear();
+            IsBatch = false;
+            ResponseSource = "";
+        }
+    }
+
+    private string _responseSource = "";
+    public string ResponseSource
+    {
+        get => _responseSource;
+        private set => this.RaiseAndSetIfChanged(ref _responseSource, value);
     }
 
     private HttpRequestResult? _selectedResult;

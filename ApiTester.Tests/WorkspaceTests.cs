@@ -204,12 +204,128 @@ public class WorkspaceTests
         finally { window.Close(); }
     }
 
+    [AvaloniaFact]
+    public async Task Response_does_not_follow_the_editor_between_dev_test_and_opened_requests()
+    {
+        using var handler = new DemoHandler();
+        using var client = new HttpClient(handler);
+        var persistence = new TestPersistence();
+        var vm = new MainWindowViewModel(persistence, new FormatterService(), null!, client);
+        vm.ApplyWorkspace(new("https://dev.invalid", "https://test.invalid", []));
+        vm.SelectedEnvironment = "Dev";
+        vm.Url = "/orders/a";
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        try
+        {
+            await vm.SendSingleAsync();
+            Assert.Contains("GET /orders/a · Dev → https://dev.invalid", vm.ResponseSource);
+
+            vm.SelectedEnvironment = "Test";
+            Assert.False(vm.HasResponse);
+            Assert.Empty(vm.ResponseSource);
+            Assert.Equal(1, handler.Count);
+
+            await vm.SendSingleAsync();
+            Assert.Contains("GET /orders/a · Test → https://test.invalid", vm.ResponseSource);
+            persistence.Data = new() { HttpMethod = "GET", Url = "/orders/a", RequestBody = "different saved request" };
+            await vm.LoadAsync();
+            Assert.False(vm.HasResponse);
+            Assert.Equal(2, handler.Count);
+
+            vm.Url = "/orders/b?key=synthetic-secret";
+            await vm.SendSingleAsync();
+            Assert.Contains("GET /orders/b · Test", vm.ResponseSource);
+            Assert.DoesNotContain("synthetic-secret", vm.ResponseSource);
+            Assert.Equal("/orders/b", handler.Target!.AbsolutePath);
+            vm.MessageCount = 0;
+            await vm.SendRequestsInParallel();
+            Assert.False(vm.HasResponse);
+            Assert.NotEmpty(vm.ValidationStatus);
+            Assert.Equal(3, handler.Count);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Late_dev_response_never_reappears_after_switch_to_test()
+    {
+        using var handler = new DemoHandler { WaitForResponse = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        using var client = new HttpClient(handler);
+        var vm = Create(client);
+        vm.ApplyWorkspace(new("https://dev.invalid", "https://test.invalid", []));
+        vm.SelectedEnvironment = "Dev";
+        vm.Url = "/orders";
+        var pending = vm.SendSingleAsync();
+        Assert.Equal(1, handler.Count);
+        vm.SelectedEnvironment = "Test";
+        handler.WaitForResponse.SetResult();
+        await pending;
+        Assert.False(vm.HasResponse);
+        Assert.Empty(vm.HttpRequestResults);
+        Assert.Empty(vm.ResponseSource);
+        Assert.Equal("https://dev.invalid/orders", handler.Target!.AbsoluteUri);
+        await vm.SendSingleAsync();
+        Assert.True(vm.HasResponse);
+        Assert.Equal("https://test.invalid/orders", handler.Target!.AbsoluteUri);
+    }
+
+    [AvaloniaFact]
+    public void Narrow_window_hides_collection_until_opened_without_squeezing_editors()
+    {
+        using var client = new HttpClient(new DemoHandler());
+        var vm = Create(client);
+        vm.CollectionPaneVisible = true;
+        var window = new MainWindow { Width = 720, Height = 500, DataContext = vm };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var collection = window.FindControl<Grid>("CollectionPane")!;
+            var request = window.FindControl<Grid>("RequestPane")!;
+            var response = window.FindControl<Grid>("ResponsePane")!;
+            Assert.True(vm.IsCompact);
+            Assert.False(collection.IsEffectivelyVisible);
+            Assert.True(response.Bounds.Width > request.Bounds.Width);
+            var button = window.FindControl<Button>("CollectionsButton")!;
+            var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left, RawInputModifiers.None);
+            window.MouseUp(point, MouseButton.Left, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(collection.IsEffectivelyVisible);
+            Assert.False(request.IsEffectivelyVisible);
+            Assert.False(response.IsEffectivelyVisible);
+            Assert.True(collection.Bounds.Width > 650);
+            Assert.Equal("Back to request", button.Content);
+        }
+        finally { window.Close(); }
+    }
+
+    [Fact]
+    public void Body_content_type_picker_maps_preset_and_custom_values_without_losing_media_type()
+    {
+        using var client = new HttpClient(new DemoHandler());
+        var vm = Create(client);
+        vm.BodyContentType = "None";
+        Assert.Equal("None", vm.ContentType);
+        vm.BodyContentType = "Other…";
+        Assert.True(vm.OtherEnabled);
+        vm.CustomContentType = "application/problem+json; charset=utf-8";
+        Assert.Equal("application/problem+json; charset=utf-8", vm.ContentType);
+        Assert.Equal("Other…", vm.BodyContentType);
+        vm.BodyContentType = "application/xml";
+        Assert.False(vm.OtherEnabled);
+        Assert.Equal("application/xml", vm.ContentType);
+    }
+
     private static MainWindowViewModel Create(HttpClient client) =>
         new(new TestPersistence(), new FormatterService(), null!, client);
 
     private sealed class TestPersistence : IPersistenceService
     {
-        public Task<HttpRequestPersistentDataModel?> LoadAsync() => Task.FromResult<HttpRequestPersistentDataModel?>(null);
+        public HttpRequestPersistentDataModel? Data { get; set; }
+        public Task<HttpRequestPersistentDataModel?> LoadAsync() => Task.FromResult(Data);
         public Task SaveAsync(HttpRequestPersistentDataModel model) => Task.CompletedTask;
     }
 
@@ -219,8 +335,9 @@ public class WorkspaceTests
         internal int Count;
         internal Uri? Target;
         internal bool HasCredentials;
+        internal TaskCompletionSource? WaitForResponse;
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Count++;
             Target = request.RequestUri;
@@ -230,7 +347,8 @@ public class WorkspaceTests
                 Content = new StringContent(Raw, Encoding.UTF8, "application/json")
             };
             response.Headers.Add("X-Example", "test");
-            return Task.FromResult(response);
+            if (WaitForResponse != null) await WaitForResponse.Task.WaitAsync(cancellationToken);
+            return response;
         }
     }
 }

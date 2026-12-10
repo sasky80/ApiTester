@@ -9,7 +9,20 @@ namespace ApiTester.Views;
 
 public partial class MainWindow : Window
 {
-    public MainWindow() => InitializeComponent();
+    private const double CompactWidth = 940;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        SizeChanged += (_, e) => ApplyWorkspaceWidth(e.NewSize.Width);
+        DataContextChanged += (_, _) => ApplyWorkspaceWidth(Bounds.Width);
+    }
+
+    private void ApplyWorkspaceWidth(double width)
+    {
+        if (width > 0 && DataContext is MainWindowViewModel vm)
+            vm.IsCompact = width < CompactWidth;
+    }
 
     private void ToggleCollection_Click(object? sender, RoutedEventArgs e)
     {
@@ -63,10 +76,12 @@ public partial class MainWindow : Window
             return;
 
         e.Handled = true;
+        var before = (url.Text, url.SelectionStart, url.SelectionEnd);
         try
         {
             var pasted = await clipboard.GetTextAsync();
-            if (string.IsNullOrEmpty(pasted) || !url.IsFocused) return;
+            if (string.IsNullOrEmpty(pasted) || DataContext != vm ||
+                before != (url.Text, url.SelectionStart, url.SelectionEnd)) return;
             if (CurlImport.LooksLikeCommand(pasted))
             {
                 vm.ImportCurl(pasted);
